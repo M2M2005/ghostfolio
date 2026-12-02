@@ -1,10 +1,13 @@
 import {
+  closeTime,
   companyKey,
   conversionsNeeded,
+  dateOfTime,
   defaultRange,
   isRangeAvailable,
   lastTrades,
   placementPrice,
+  seriesWithTrades,
   snapDate,
   Trade,
   tradesForAsset,
@@ -107,7 +110,7 @@ describe('trade-markers.helper (bourse-custom)', () => {
         { date: new Date(2026, 10, 12), type: 'SELL', unitPrice: 20 },
         { date: new Date(2026, 10, 15), type: 'DIVIDEND', unitPrice: 1 }
       ])
-    ).toEqual([
+    ).toMatchObject([
       { currency: undefined, date: '2026-10-03', price: 11, type: 'BUY' },
       { currency: undefined, date: '2026-11-12', price: 20, type: 'SELL' }
     ]);
@@ -132,7 +135,7 @@ describe('trade-markers.helper (bourse-custom)', () => {
       }
     ];
 
-    expect(tradesForAsset(activites, goog)).toEqual([
+    expect(tradesForAsset(activites, goog)).toMatchObject([
       {
         currency: 'EUR',
         date: '2026-10-03',
@@ -157,7 +160,7 @@ describe('trade-markers.helper (bourse-custom)', () => {
         ],
         goog
       )
-    ).toEqual([
+    ).toMatchObject([
       { currency: 'USD', date: '2026-11-01', price: 180, type: 'SELL' }
     ]);
   });
@@ -208,7 +211,7 @@ describe('trade-markers.helper (bourse-custom)', () => {
         name: 'Alphabet Inc.',
         symbol: 'GOOG'
       })
-    ).toEqual([
+    ).toMatchObject([
       {
         currency: 'EUR',
         date: '2026-10-03',
@@ -281,6 +284,79 @@ describe('trade-markers.helper (bourse-custom)', () => {
     it('retrouve l’opération du jour survolé', () => {
       expect(tradesOnDay([achatEur], pts, '2026-10-05')).toEqual([achatEur]);
       expect(tradesOnDay([achatEur], pts, '2026-10-02')).toEqual([]);
+    });
+  });
+
+  describe('opérations insérées dans la courbe', () => {
+    const pts = [
+      { date: '2026-11-18', value: 90 },
+      { date: '2026-11-19', value: 97.17 },
+      { date: '2026-11-20', value: 88.91 }
+    ];
+
+    it('place les clôtures à 21 h UTC et revient à la date', () => {
+      expect(closeTime('2026-11-19')).toBe(Date.UTC(2026, 10, 19, 21) / 1000);
+      expect(dateOfTime(closeTime('2026-11-19'))).toBe('2026-11-19');
+    });
+
+    it('insère la dernière entrée / sortie à leur heure et à leur prix', () => {
+      const vente: Trade = {
+        at: '2026-11-19T17:11:10Z',
+        currency: 'USD',
+        date: '2026-11-19',
+        price: 100.6,
+        type: 'SELL'
+      };
+      const achat: Trade = {
+        at: '2026-11-19T11:16:57Z',
+        currency: 'USD',
+        date: '2026-11-19',
+        price: 83.01,
+        type: 'BUY'
+      };
+      const { data, inserted } = seriesWithTrades(pts, [achat, vente], 'USD');
+
+      expect(data.map(({ value }) => value)).toEqual([
+        90, 83.01, 100.6, 97.17, 88.91
+      ]);
+      expect(inserted.map(({ trade }) => trade.type)).toEqual(['BUY', 'SELL']);
+      expect(inserted[0].time).toBe(Date.parse('2026-11-19T11:16:57Z') / 1000);
+    });
+
+    it('n’insère pas une opération faite sur une autre cotation ou dans une autre devise', () => {
+      const via: Trade = {
+        at: '2026-11-19T11:00:00Z',
+        currency: 'EUR',
+        date: '2026-11-19',
+        price: 75,
+        type: 'BUY',
+        via: 'ABEC.DE'
+      };
+      const autreDevise: Trade = {
+        at: '2026-11-19T11:00:00Z',
+        currency: 'EUR',
+        date: '2026-11-19',
+        price: 75,
+        type: 'BUY'
+      };
+
+      expect(seriesWithTrades(pts, [via], 'USD').inserted).toEqual([]);
+      expect(seriesWithTrades(pts, [autreDevise], 'USD').inserted).toEqual([]);
+      expect(seriesWithTrades(pts, [via], 'USD').data).toHaveLength(3);
+    });
+
+    it('jamais deux valeurs au même instant', () => {
+      const pile: Trade = {
+        at: '2026-11-19T21:00:00Z',
+        date: '2026-11-19',
+        price: 99,
+        type: 'BUY'
+      };
+      const times = seriesWithTrades(pts, [pile], 'USD').data.map(
+        ({ time }) => time
+      );
+
+      expect(new Set(times).size).toBe(times.length);
     });
   });
 });

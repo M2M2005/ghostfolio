@@ -20,7 +20,8 @@ import {
   ISeriesApi,
   LineStyle,
   MouseEventParams,
-  Time
+  Time,
+  UTCTimestamp
 } from 'lightweight-charts';
 
 import { gap, PricePoint, rangeStart } from '../asset-stats.helper';
@@ -29,7 +30,10 @@ import {
   defaultRange,
   isRangeAvailable,
   lastTrades,
+  closeTime,
+  dateOfTime,
   placementPrice,
+  seriesWithTrades,
   snapDate,
   Trade,
   tradesOnDay
@@ -83,6 +87,8 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
 
   /** Période choisie à la main : on ne la remplace plus par la période par défaut */
   private rangeChosen = false;
+  /** Opérations insérées dans la courbe, à leur horodatage (secondes) */
+  private inserted: { time: number; trade: Trade }[] = [];
 
   private chart?: IChartApi;
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
@@ -164,8 +170,8 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
       this.chart.timeScale().fitContent();
     } else {
       this.chart.timeScale().setVisibleRange({
-        from: from as Time,
-        to: last as Time
+        from: closeTime(from) as UTCTimestamp,
+        to: closeTime(last) as UTCTimestamp
       });
     }
   }
@@ -223,6 +229,14 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
       localization: {
         dateFormat: 'dd/MM/yyyy',
         locale: this.locale(),
+        // étiquette du curseur : la date ; l'heure en plus sur une opération insérée dans la courbe
+        timeFormatter: (time: Time) => {
+          const trade = this.insertedAt(time as number);
+
+          return `${this.formatShortDate(dateOfTime(time as number), true)}${
+            trade ? ` ${this.formatHour(trade.at)}` : ''
+          }`;
+        },
         priceFormatter: (value: number) => {
           return value.toLocaleString(this.locale(), {
             maximumFractionDigits: 2,
@@ -261,9 +275,17 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
       priceLineVisible: false,
       topColor: dark ? 'rgba(57, 135, 229, 0.22)' : 'rgba(42, 120, 214, 0.16)'
     });
+    // clôtures + dernière entrée / sortie insérées à leur heure et à leur prix : la ligne passe par elles
+    const { data, inserted } = seriesWithTrades(
+      points,
+      this.trades(),
+      this.currency()
+    );
+
+    this.inserted = inserted;
     this.series.setData(
-      points.map(({ date, value }) => {
-        return { time: date as Time, value };
+      data.map(({ time, value }) => {
+        return { time: time as UTCTimestamp, value };
       })
     );
 
@@ -288,68 +310,110 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
       });
     }
 
-    // dernière entrée (▲) et dernière sortie (▼), placées à leur prix réel (et non sur la courbe) : un point
-    // sur une série d'une seule valeur, sa flèche et un trait pointillé au prix. Sans opérations connues : le
-    // premier achat au prix moyen.
+    // dernière entrée (▲) et dernière sortie (▼) : flèche sur la ligne (opération insérée dans la courbe) ;
+    // opération faite sur une autre cotation : point à côté, à son prix converti. Trait pointillé au prix.
+    // Sans opérations connues : le premier achat au prix moyen.
     const trades = this.trades().length
       ? lastTrades(this.trades())
       : purchase
         ? [{ date: purchase.date, price: purchase.price, type: 'BUY' as const }]
         : [];
-
-    for (const trade of trades) {
-      const time = snapDate(points, trade.date);
-      const price = placementPrice(trade, points, this.currency());
-
-      if (!time || price === undefined) {
-        continue;
-      }
-
-      const buy = trade.type === 'BUY';
-      const color = buy
+    const colorOf = (trade: Trade) => {
+      return trade.type === 'BUY'
         ? dark
           ? '#2fbf71'
           : '#0c8a4f'
         : dark
           ? '#ef5d5d'
           : '#cf3a3a';
-      const point = this.chart.addLineSeries({
-        color,
-        crosshairMarkerVisible: false,
-        lastValueVisible: false,
-        lineVisible: false,
-        pointMarkersRadius: 4,
-        pointMarkersVisible: true,
-        priceLineVisible: false
-      });
+    };
+    const markerOf = (trade: Trade, time: number) => {
+      const buy = trade.type === 'BUY';
 
-      point.setData([{ time: time as Time, value: price }]);
-      point.setMarkers([
-        {
+      return {
+        color: colorOf(trade),
+        position: buy ? ('belowBar' as const) : ('aboveBar' as const),
+        shape: buy ? ('arrowUp' as const) : ('arrowDown' as const),
+        text: buy ? 'Achat' : 'Vente',
+        time: time as UTCTimestamp
+      };
+    };
+
+    this.series.setMarkers(
+      inserted
+        .flatMap(({ time, trade }) => {
+          return [
+            markerOf(trade, time),
+            {
+              color: colorOf(trade),
+              position: 'inBar' as const,
+              shape: 'circle' as const,
+              size: 0.6,
+              time: time as UTCTimestamp
+            }
+          ];
+        })
+        .sort((a, b) => {
+          return (a.time as number) - (b.time as number);
+        })
+    );
+
+    for (const trade of trades) {
+      const onLine = inserted.find((item) => {
+        return item.trade === trade;
+      });
+      const day = snapDate(points, trade.date);
+      const price = onLine
+        ? trade.price
+        : placementPrice(trade, points, this.currency());
+
+      if ((!onLine && !day) || price === undefined) {
+        continue;
+      }
+
+      const color = colorOf(trade);
+      // le trait pointillé est porté par la courbe si l'opération y est insérée, sinon par son point
+      let carrier: ISeriesApi<'Area'> | ISeriesApi<'Line'> = this.series;
+
+      if (!onLine) {
+        const point = this.chart.addLineSeries({
           color,
-          position: buy ? 'belowBar' : 'aboveBar',
-          shape: buy ? 'arrowUp' : 'arrowDown',
-          text: buy ? 'Achat' : 'Vente',
-          time: time as Time
-        }
-      ]);
-      point.createPriceLine({
+          crosshairMarkerVisible: false,
+          lastValueVisible: false,
+          lineVisible: false,
+          pointMarkersRadius: 4,
+          pointMarkersVisible: true,
+          priceLineVisible: false
+        });
+        const time = closeTime(day!);
+
+        point.setData([{ time: time as UTCTimestamp, value: price }]);
+        point.setMarkers([markerOf(trade, time)]);
+        carrier = point;
+      }
+
+      carrier.createPriceLine({
         axisLabelVisible: true,
         color,
         lineStyle: LineStyle.Dotted,
         lineWidth: 1,
         price,
-        title: buy ? 'Achat' : 'Vente'
+        title: trade.type === 'BUY' ? 'Achat' : 'Vente'
       });
     }
 
     this.chart.subscribeCrosshairMove((param: MouseEventParams) => {
-      const value = param.time
+      const time = param.time as number | undefined;
+      const value = time
         ? (param.seriesData.get(this.series!) as { value?: number } | undefined)
             ?.value
         : undefined;
 
-      this.updateLegend(param.time ? String(param.time) : undefined, value);
+      this.updateLegend(
+        time ? dateOfTime(time) : undefined,
+        value,
+        time ? this.insertedAt(time) : undefined
+      );
     });
 
     if (!this.rangeChosen) {
@@ -365,7 +429,7 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
     this.onRange(this.range);
   }
 
-  private updateLegend(date?: string, price?: number) {
+  private updateLegend(date?: string, price?: number, hovered?: Trade) {
     const points = this.points();
     const last = points[points.length - 1];
 
@@ -417,15 +481,27 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
           type: trade.type
         };
       });
-    this.legendDay =
-      date === undefined || !this.legendDate.startsWith('Le ')
-        ? []
-        : tradesOnDay(this.trades(), points, date).map((trade) => {
-            return {
-              label: `${trade.type === 'BUY' ? 'Acheté' : 'Vendu'} ce jour à ${this.tradeAmount(trade)}`,
-              type: trade.type
-            };
-          });
+    if (hovered) {
+      // curseur sur l'opération elle-même : son heure et son prix
+      this.legendDay = [
+        {
+          label: `${hovered.type === 'BUY' ? 'Acheté' : 'Vendu'} à ${this.tradeAmount(hovered)}${
+            hovered.at ? ` à ${this.formatHour(hovered.at)}` : ''
+          }`,
+          type: hovered.type
+        }
+      ];
+    } else {
+      this.legendDay =
+        date === undefined || !this.legendDate.startsWith('Le ')
+          ? []
+          : tradesOnDay(this.trades(), points, date).map((trade) => {
+              return {
+                label: `${trade.type === 'BUY' ? 'Acheté' : 'Vendu'} ce jour à ${this.tradeAmount(trade)}`,
+                type: trade.type
+              };
+            });
+    }
     this.changeDetectorRef.markForCheck();
   }
 
@@ -444,6 +520,24 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
     }
 
     return `${original}${via ? ` (via ${via})` : ''}`;
+  }
+
+  /** Opération insérée dans la courbe à cet horodatage */
+  private insertedAt(time: number): Trade | undefined {
+    return this.inserted.find((item) => {
+      return item.time === time;
+    })?.trade;
+  }
+
+  /** « 11 h 16 » (heure locale) */
+  private formatHour(at?: string): string {
+    if (!at) {
+      return '';
+    }
+
+    return new Date(at)
+      .toLocaleTimeString(this.locale(), { hour: '2-digit', minute: '2-digit' })
+      .replace(':', ' h ');
   }
 
   /** « 03/10 » ou « 03/10/2026 » */

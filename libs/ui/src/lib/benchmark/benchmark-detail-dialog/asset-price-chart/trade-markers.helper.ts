@@ -7,6 +7,8 @@ import { format } from 'date-fns';
 import { PricePoint, rangeStart } from '../asset-stats.helper';
 
 export interface Trade {
+  /** Date et heure exactes de l'opération (ISO), pour l'insérer dans la courbe */
+  at?: string;
   /** Prix converti dans la devise du graphique (opération passée sur une cotation dans une autre devise) */
   chartPrice?: number;
   /** Devise du prix (celle de la cotation où l'opération a eu lieu) */
@@ -146,6 +148,7 @@ export function tradesFromActivities(
         unitPriceInAssetProfileCurrency
       }) => {
         return {
+          at: new Date(date).toISOString(),
           currency: assetProfile?.currency,
           date: format(new Date(date), DATE_FORMAT),
           price: unitPriceInAssetProfileCurrency ?? unitPrice,
@@ -276,4 +279,74 @@ export function conversionsNeeded(
     .map(({ currency, date }) => {
       return { date, pair: `${currency}-${chartCurrency}` };
     });
+}
+
+/** Heure (UTC) à laquelle une clôture est placée sur le graphique : 21 h, après la fermeture des marchés */
+const HEURE_CLOTURE = 21;
+
+/** « 2026-11-30 » → horodatage (secondes) de la clôture de ce jour */
+export function closeTime(date: string): number {
+  const [year, month, day] = date.split('-').map(Number);
+
+  return Date.UTC(year, month - 1, day, HEURE_CLOTURE) / 1000;
+}
+
+/** Horodatage (secondes) → « 2026-11-30 » */
+export function dateOfTime(time: number): string {
+  return new Date(time * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * Données de la courbe : les clôtures, plus la dernière entrée / sortie insérées à leur heure exacte et à
+ * leur prix, pour que la ligne passe par l'opération (clôture de la veille → achat à 11 h 16 → clôture).
+ * Seules les opérations sur cette cotation, dans sa devise, sont insérées : une opération faite ailleurs
+ * (« via ») fausserait le cours.
+ */
+export function seriesWithTrades(
+  points: PricePoint[],
+  trades: Trade[],
+  chartCurrency?: string
+): {
+  data: { time: number; value: number }[];
+  inserted: { time: number; trade: Trade }[];
+} {
+  const data = points.map(({ date, value }) => {
+    return { time: closeTime(date), value };
+  });
+  const inserted: { time: number; trade: Trade }[] = [];
+  const first = data[0]?.time;
+  const last = data[data.length - 1]?.time;
+
+  for (const trade of lastTrades(trades)) {
+    const sameListing =
+      !trade.via &&
+      trade.chartPrice === undefined &&
+      (!trade.currency || !chartCurrency || trade.currency === chartCurrency);
+    let time = trade.at ? Math.floor(Date.parse(trade.at) / 1000) : NaN;
+
+    if (!sameListing || !Number.isFinite(time) || first === undefined) {
+      continue;
+    }
+
+    if (time < first - 86400 || time > last + 7 * 86400) {
+      continue; // hors de l'historique affiché
+    }
+
+    while (
+      data.some((point) => {
+        return point.time === time;
+      })
+    ) {
+      time++; // jamais deux valeurs au même instant
+    }
+
+    data.push({ time, value: trade.price });
+    inserted.push({ time, trade });
+  }
+
+  data.sort((a, b) => {
+    return a.time - b.time;
+  });
+
+  return { data, inserted };
 }
