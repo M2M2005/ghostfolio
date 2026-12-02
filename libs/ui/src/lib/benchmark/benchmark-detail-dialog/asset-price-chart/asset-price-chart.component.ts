@@ -25,6 +25,15 @@ import {
 
 import { gap, PricePoint, rangeStart } from '../asset-stats.helper';
 import { TargetLine } from '../target-lines.helper';
+import {
+  defaultRange,
+  isRangeAvailable,
+  lastTrades,
+  snapDate,
+  Trade
+} from './trade-markers.helper';
+
+export type { Trade } from './trade-markers.helper';
 
 export interface Purchase {
   date: string;
@@ -58,12 +67,18 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
   public readonly points = input<PricePoint[]>([]);
   public readonly purchase = input<Purchase>();
   public readonly targetLines = input<TargetLine[]>([]);
+  /** Opérations sur l'actif : la dernière entrée et la dernière sortie sont marquées sur la courbe */
+  public readonly trades = input<Trade[]>([]);
 
   protected legendDate = '';
   protected legendGaps: { color: string; label: string; value?: number }[] = [];
   protected legendPrice?: number;
+  protected legendTrades: { label: string; type: Trade['type'] }[] = [];
   protected range = 365;
   protected readonly ranges = RANGES;
+
+  /** Période choisie à la main : on ne la remplace plus par la période par défaut */
+  private rangeChosen = false;
 
   private chart?: IChartApi;
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
@@ -111,6 +126,23 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
     }
 
     return value >= 0 ? 'text-success' : 'text-danger';
+  }
+
+  protected isAvailable(days: number): boolean {
+    return isRangeAvailable(this.points(), days);
+  }
+
+  protected rangeTitle(days: number): string {
+    const first = this.points()[0]?.date;
+
+    return this.isAvailable(days) || !first
+      ? ''
+      : `Historique disponible depuis le ${this.formatDate(first)}`;
+  }
+
+  protected chooseRange(days: number) {
+    this.rangeChosen = true;
+    this.onRange(days);
   }
 
   protected onRange(days: number) {
@@ -246,25 +278,45 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
         lineStyle: LineStyle.Dotted,
         lineWidth: 1,
         price: purchase.price,
-        title: 'Mon achat'
+        title: 'Prix moyen'
       });
-
-      const point = points.find(({ date }) => {
-        return date >= purchase.date;
-      });
-
-      if (point) {
-        this.series.setMarkers([
-          {
-            color: text,
-            position: 'belowBar',
-            shape: 'arrowUp',
-            text: 'Achat',
-            time: point.date as Time
-          }
-        ]);
-      }
     }
+
+    // dernière entrée (▲) et dernière sortie (▼) ; sans opérations connues : le premier achat
+    const trades = this.trades().length
+      ? lastTrades(this.trades())
+      : purchase
+        ? [{ date: purchase.date, price: purchase.price, type: 'BUY' as const }]
+        : [];
+    const markers = trades
+      .map((trade) => {
+        const time = snapDate(points, trade.date);
+        const buy = trade.type === 'BUY';
+
+        return time
+          ? {
+              color: buy
+                ? dark
+                  ? '#2fbf71'
+                  : '#0c8a4f'
+                : dark
+                  ? '#ef5d5d'
+                  : '#cf3a3a',
+              position: buy ? ('belowBar' as const) : ('aboveBar' as const),
+              shape: buy ? ('arrowUp' as const) : ('arrowDown' as const),
+              text: `${buy ? 'Achat' : 'Vente'} ${this.formatShortDate(trade.date)}`,
+              time: time as Time
+            }
+          : undefined;
+      })
+      .filter((marker) => {
+        return !!marker;
+      })
+      .sort((a, b) => {
+        return String(a.time).localeCompare(String(b.time));
+      });
+
+    this.series.setMarkers(markers);
 
     this.chart.subscribeCrosshairMove((param: MouseEventParams) => {
       const value = param.time
@@ -274,6 +326,16 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
 
       this.updateLegend(param.time ? String(param.time) : undefined, value);
     });
+
+    if (!this.rangeChosen) {
+      this.range = defaultRange(
+        points,
+        this.trades(),
+        RANGES.map(({ days }) => {
+          return days;
+        })
+      );
+    }
 
     this.onRange(this.range);
   }
@@ -303,7 +365,7 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
         ? [
             {
               color: '',
-              label: 'depuis mon achat',
+              label: 'vs mon prix moyen',
               value:
                 price === undefined
                   ? undefined
@@ -312,7 +374,29 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
           ]
         : [])
     ];
+    this.legendTrades = lastTrades(this.trades())
+      .reverse()
+      .map(({ date, price: tradePrice, type }) => {
+        return {
+          label: `${type === 'BUY' ? 'Dernier achat' : 'Dernière vente'} le ${this.formatShortDate(
+            date,
+            true
+          )} à ${this.formatPrice(tradePrice)}${
+            price === undefined
+              ? ''
+              : ` (${this.formatGap(price / tradePrice - 1)} depuis)`
+          }`,
+          type
+        };
+      });
     this.changeDetectorRef.markForCheck();
+  }
+
+  /** « 03/10 » ou « 03/10/2026 » */
+  private formatShortDate(date: string, withYear = false): string {
+    const [year, month, day] = date.split('-');
+
+    return withYear ? `${day}/${month}/${year}` : `${day}/${month}`;
   }
 
   private formatDate(date: string): string {

@@ -1,0 +1,109 @@
+import {
+  defaultRange,
+  isRangeAvailable,
+  lastTrades,
+  snapDate,
+  Trade,
+  tradesFromActivities
+} from './trade-markers.helper';
+
+const RANGES = [30, 91, 182, 365, 1826, 3652, 0];
+
+/** Un point par jour du `from` au `to` (inclus) */
+function points(from: string, to: string) {
+  const result = [];
+
+  for (
+    let d = new Date(`${from}T00:00:00Z`);
+    d <= new Date(`${to}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 1)
+  ) {
+    result.push({ date: d.toISOString().slice(0, 10), value: 100 });
+  }
+
+  return result;
+}
+
+describe('trade-markers.helper (bourse-custom)', () => {
+  const trades: Trade[] = [
+    { date: '2026-03-02', price: 10, type: 'BUY' },
+    { date: '2026-10-03', price: 12, type: 'BUY' },
+    { date: '2026-06-10', price: 15, type: 'SELL' },
+    { date: '2025-01-05', price: 9, type: 'SELL' }
+  ];
+
+  it('garde la dernière entrée et la dernière sortie, dans l’ordre chronologique', () => {
+    expect(lastTrades(trades)).toEqual([
+      { date: '2026-06-10', price: 15, type: 'SELL' },
+      { date: '2026-10-03', price: 12, type: 'BUY' }
+    ]);
+    expect(lastTrades([])).toEqual([]);
+  });
+
+  it('place un marqueur sur le premier jour coté à la date de l’opération ou après', () => {
+    const pts = [
+      { date: '2026-10-02', value: 1 },
+      { date: '2026-10-05', value: 2 }
+    ];
+
+    expect(snapDate(pts, '2026-10-03')).toBe('2026-10-05'); // samedi → lundi
+    expect(snapDate(pts, '2026-10-09')).toBe('2026-10-05'); // après le dernier cours
+    expect(snapDate(pts, '2026-09-01')).toBeUndefined(); // avant l’historique
+  });
+
+  it('désactive les périodes plus longues que l’historique', () => {
+    const cinqAns = points('2021-12-01', '2026-12-01');
+
+    expect(isRangeAvailable(cinqAns, 1826)).toBe(true);
+    expect(isRangeAvailable(cinqAns, 3652)).toBe(false);
+    expect(isRangeAvailable(cinqAns, 0)).toBe(true);
+    expect(isRangeAvailable(points('2016-11-20', '2026-12-01'), 3652)).toBe(
+      true
+    );
+  });
+
+  it('ouvre sur 1 an, ou plus long pour montrer la dernière entrée / sortie', () => {
+    const histo = points('2016-01-01', '2026-12-01');
+
+    expect(
+      defaultRange(
+        histo,
+        [{ date: '2026-03-02', price: 1, type: 'BUY' }],
+        RANGES
+      )
+    ).toBe(365);
+    expect(
+      defaultRange(
+        histo,
+        [{ date: '2024-06-01', price: 1, type: 'BUY' }],
+        RANGES
+      )
+    ).toBe(1826);
+    expect(
+      defaultRange(
+        histo,
+        [{ date: '2015-06-01', price: 1, type: 'BUY' }],
+        RANGES
+      )
+    ).toBe(0);
+    expect(defaultRange(histo, [], RANGES)).toBe(365);
+  });
+
+  it('convertit les opérations de l’API (achats et ventes seulement)', () => {
+    expect(
+      tradesFromActivities([
+        {
+          date: new Date(2026, 9, 3),
+          type: 'BUY',
+          unitPrice: 10,
+          unitPriceInAssetProfileCurrency: 11
+        },
+        { date: new Date(2026, 10, 12), type: 'SELL', unitPrice: 20 },
+        { date: new Date(2026, 10, 15), type: 'DIVIDEND', unitPrice: 1 }
+      ])
+    ).toEqual([
+      { date: '2026-10-03', price: 11, type: 'BUY' },
+      { date: '2026-11-12', price: 20, type: 'SELL' }
+    ]);
+  });
+});

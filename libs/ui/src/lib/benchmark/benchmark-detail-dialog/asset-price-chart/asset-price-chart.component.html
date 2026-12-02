@@ -15,13 +15,24 @@
         </span>
       }
     </div>
+    @for (trade of legendTrades; track trade.type) {
+      <div
+        class="legend-trade"
+        [class.text-danger]="trade.type === 'SELL'"
+        [class.text-success]="trade.type === 'BUY'"
+      >
+        {{ trade.type === 'BUY' ? '▲' : '▼' }} {{ trade.label }}
+      </div>
+    }
   </div>
   <div aria-label="Période" class="ranges" role="group">
     @for (r of ranges; track r.days) {
       <button
         type="button"
         [attr.aria-pressed]="range === r.days"
-        (click)="onRange(r.days)"
+        [disabled]="!isAvailable(r.days)"
+        [title]="rangeTitle(r.days)"
+        (click)="chooseRange(r.days)"
       >
         {{ r.label }}
       </button>

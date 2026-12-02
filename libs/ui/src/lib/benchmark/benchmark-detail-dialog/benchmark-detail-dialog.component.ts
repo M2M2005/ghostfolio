@@ -33,6 +33,10 @@ import {
   Purchase
 } from './asset-price-chart/asset-price-chart.component';
 import {
+  Trade,
+  tradesFromActivities
+} from './asset-price-chart/trade-markers.helper';
+import {
   changeSince,
   changeYtd,
   PricePoint,
@@ -65,6 +69,7 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
   public purchase?: Purchase;
   public stats: { label: string; percent?: number; text?: string }[] = [];
   public points: PricePoint[] = [];
+  public trades: Trade[] = [];
   public targetLines: TargetLine[] = [];
   public value: number;
 
@@ -100,6 +105,29 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
           };
           this.changeDetectorRef.markForCheck();
         }
+      });
+
+    // bourse-custom : dernière entrée / sortie sur le graphique
+    this.dataService
+      .fetchActivities({
+        activityTypes: ['BUY', 'SELL'],
+        filters: [
+          { id: this.data.dataSource, type: 'DATA_SOURCE' },
+          { id: this.data.symbol, type: 'SYMBOL' }
+        ],
+        sortColumn: 'date',
+        sortDirection: 'desc',
+        take: 100
+      })
+      .pipe(
+        catchError(() => {
+          return of(undefined);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((response) => {
+        this.trades = tradesFromActivities(response?.activities ?? []);
+        this.changeDetectorRef.markForCheck();
       });
 
     this.dataService

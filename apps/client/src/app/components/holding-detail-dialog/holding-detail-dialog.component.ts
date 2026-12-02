@@ -28,12 +28,20 @@ import { AccountWithValue } from '@ghostfolio/common/types';
 import type { MarketData, Tag } from '@ghostfolio/prisma/browser';
 import { GfAccountsTableComponent } from '@ghostfolio/ui/accounts-table';
 import { GfActivitiesTableComponent } from '@ghostfolio/ui/activities-table';
+import {
+  GfAssetPriceChartComponent,
+  Purchase
+} from '@ghostfolio/ui/benchmark/benchmark-detail-dialog/asset-price-chart/asset-price-chart.component';
+import {
+  Trade,
+  tradesFromActivities
+} from '@ghostfolio/ui/benchmark/benchmark-detail-dialog/asset-price-chart/trade-markers.helper';
+import { PricePoint } from '@ghostfolio/ui/benchmark/benchmark-detail-dialog/asset-stats.helper';
 import { GfDataProviderCreditsComponent } from '@ghostfolio/ui/data-provider-credits';
 import { GfDialogFooterComponent } from '@ghostfolio/ui/dialog-footer';
 import { GfDialogHeaderComponent } from '@ghostfolio/ui/dialog-header';
 import { GfHistoricalMarketDataEditorComponent } from '@ghostfolio/ui/historical-market-data-editor';
 import { translate } from '@ghostfolio/ui/i18n';
-import { GfLineChartComponent } from '@ghostfolio/ui/line-chart';
 import { GfPortfolioProportionChartComponent } from '@ghostfolio/ui/portfolio-proportion-chart';
 import { GfPremiumIndicatorComponent } from '@ghostfolio/ui/premium-indicator';
 import { DataService } from '@ghostfolio/ui/services';
@@ -83,7 +91,8 @@ import {
 } from 'ionicons/icons';
 import { isNumber, round, uniqBy } from 'lodash-es';
 import { NgxSkeletonLoaderModule } from 'ngx-skeleton-loader';
-import { filter, switchMap } from 'rxjs/operators';
+import { of } from 'rxjs';
+import { catchError, filter, switchMap } from 'rxjs/operators';
 
 import {
   HoldingDetailDialogParams,
@@ -100,7 +109,7 @@ import {
     GfDialogFooterComponent,
     GfDialogHeaderComponent,
     GfHistoricalMarketDataEditorComponent,
-    GfLineChartComponent,
+    GfAssetPriceChartComponent,
     GfPortfolioProportionChartComponent,
     GfPremiumIndicatorComponent,
     GfTagsSelectorComponent,
@@ -155,6 +164,10 @@ export class GfHoldingDetailDialogComponent implements OnInit {
   protected hasPermissionToCreateOwnTag: boolean;
   protected hasPermissionToReadMarketDataOfOwnAssetProfile: boolean;
   protected historicalDataItems: LineChartItem[];
+  // bourse-custom : graphique de la fiche d'un actif (historique complet, prix moyen, dernière entrée / sortie)
+  protected chartPoints: PricePoint[] = [];
+  protected purchase?: Purchase;
+  protected trades: Trade[] = [];
   protected holdingForm: FormGroup<{
     tags: FormControl<Tag[] | null>;
   }>;
@@ -307,6 +320,7 @@ export class GfHoldingDetailDialogComponent implements OnInit {
       });
 
     this.fetchActivities(filters);
+    this.fetchChartData();
 
     this.dataService
       .fetchHoldingDetail({
@@ -452,6 +466,20 @@ export class GfHoldingDetailDialogComponent implements OnInit {
           }
 
           this.quantity = quantity;
+
+          if (quantity > 0 && averagePrice && dateOfFirstActivity) {
+            this.purchase = {
+              date: format(dateOfFirstActivity, DATE_FORMAT),
+              price: averagePrice
+            };
+          }
+
+          if (this.chartPoints.length === 0) {
+            // en attendant (ou à défaut de) l'historique complet de l'actif
+            this.chartPoints = this.historicalDataItems.filter(({ value }) => {
+              return value > 0;
+            });
+          }
 
           if (Number.isInteger(this.quantity)) {
             this.quantityPrecision = 0;
@@ -700,6 +728,52 @@ export class GfHoldingDetailDialogComponent implements OnInit {
       .subscribe(({ activities }) => {
         this.dataSource = new MatTableDataSource(activities);
 
+        this.changeDetectorRef.markForCheck();
+      });
+  }
+
+  /** Historique complet du cours et opérations d'achat / vente, pour le graphique */
+  private fetchChartData() {
+    this.dataService
+      .fetchAsset({
+        dataSource: this.data.dataSource,
+        symbol: this.data.symbol
+      })
+      .pipe(
+        catchError(() => {
+          return of(undefined);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((response) => {
+        const points = (response?.marketData ?? []).map(
+          ({ date, marketPrice }) => {
+            return { date: format(date, DATE_FORMAT), value: marketPrice };
+          }
+        );
+
+        if (points.length > 0) {
+          this.chartPoints = points;
+          this.changeDetectorRef.markForCheck();
+        }
+      });
+
+    this.dataService
+      .fetchActivities({
+        activityTypes: ['BUY', 'SELL'],
+        filters: this.getActivityFilters(),
+        sortColumn: 'date',
+        sortDirection: 'desc',
+        take: 100
+      })
+      .pipe(
+        catchError(() => {
+          return of(undefined);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((response) => {
+        this.trades = tradesFromActivities(response?.activities ?? []);
         this.changeDetectorRef.markForCheck();
       });
   }
