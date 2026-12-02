@@ -320,29 +320,40 @@ describe('trade-markers.helper (bourse-custom)', () => {
         90, 83.01, 100.6, 97.17, 88.91
       ]);
       expect(inserted.map(({ trade }) => trade.type)).toEqual(['BUY', 'SELL']);
+      expect(inserted.every(({ interpolated }) => !interpolated)).toBe(true);
       expect(inserted[0].time).toBe(Date.parse('2026-11-19T11:16:57Z') / 1000);
     });
 
-    it('n’insère pas une opération faite sur une autre cotation ou dans une autre devise', () => {
+    it('opération faite ailleurs : posée sur la courbe (valeur interpolée), pas à son prix', () => {
       const via: Trade = {
-        at: '2026-11-19T11:00:00Z',
+        at: '2026-11-19T09:00:00Z',
+        chartPrice: 120,
         currency: 'EUR',
         date: '2026-11-19',
         price: 75,
         type: 'BUY',
         via: 'ABEC.DE'
       };
-      const autreDevise: Trade = {
-        at: '2026-11-19T11:00:00Z',
-        currency: 'EUR',
-        date: '2026-11-19',
-        price: 75,
-        type: 'BUY'
-      };
+      const { data, inserted } = seriesWithTrades(pts, [via], 'USD');
+      // 18/11 21 h (90) → 19/11 21 h (97,17) : à 09 h le 19/11, la moitié du chemin
+      const t = Date.parse('2026-11-19T09:00:00Z') / 1000;
 
-      expect(seriesWithTrades(pts, [via], 'USD').inserted).toEqual([]);
-      expect(seriesWithTrades(pts, [autreDevise], 'USD').inserted).toEqual([]);
-      expect(seriesWithTrades(pts, [via], 'USD').data).toHaveLength(3);
+      expect(inserted).toEqual([{ interpolated: true, time: t, trade: via }]);
+      expect(data.find((point) => point.time === t)?.value).toBeCloseTo(
+        93.585,
+        3
+      );
+      expect(data).toHaveLength(4);
+    });
+
+    it('opération sans heure : posée sur la clôture du jour', () => {
+      const sansHeure: Trade = { date: '2026-11-19', price: 99, type: 'BUY' };
+      const { data, inserted } = seriesWithTrades(pts, [sansHeure], 'USD');
+
+      expect(inserted).toEqual([
+        { interpolated: true, time: closeTime('2026-11-19'), trade: sansHeure }
+      ]);
+      expect(data).toHaveLength(3);
     });
 
     it('jamais deux valeurs au même instant', () => {

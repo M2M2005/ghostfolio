@@ -297,10 +297,14 @@ export function dateOfTime(time: number): string {
 }
 
 /**
- * Données de la courbe : les clôtures, plus la dernière entrée / sortie insérées à leur heure exacte et à
- * leur prix, pour que la ligne passe par l'opération (clôture de la veille → achat à 11 h 16 → clôture).
- * Seules les opérations sur cette cotation, dans sa devise, sont insérées : une opération faite ailleurs
- * (« via ») fausserait le cours.
+ * Données de la courbe : les clôtures, plus la dernière entrée / sortie insérées à leur heure exacte, pour que
+ * la flèche soit posée sur la ligne.
+ * - opération sur cette cotation, dans sa devise : insérée à son prix (la ligne passe par l'opération :
+ *   clôture de la veille → achat à 11 h 16 → clôture) ;
+ * - opération faite ailleurs (« via » une autre cotation ou une autre devise) : insérée à la valeur de la courbe
+ *   à cet instant (entre les deux clôtures), pour ne pas fabriquer un faux cours ; son prix réel reste lisible
+ *   sur le trait pointillé ;
+ * - opération sans heure connue : posée sur la clôture du jour.
  */
 export function seriesWithTrades(
   points: PricePoint[],
@@ -308,29 +312,61 @@ export function seriesWithTrades(
   chartCurrency?: string
 ): {
   data: { time: number; value: number }[];
-  inserted: { time: number; trade: Trade }[];
+  inserted: { interpolated: boolean; time: number; trade: Trade }[];
 } {
-  const data = points.map(({ date, value }) => {
+  const closes = points.map(({ date, value }) => {
     return { time: closeTime(date), value };
   });
-  const inserted: { time: number; trade: Trade }[] = [];
-  const first = data[0]?.time;
-  const last = data[data.length - 1]?.time;
+  const data = [...closes];
+  const inserted: { interpolated: boolean; time: number; trade: Trade }[] = [];
+  const first = closes[0]?.time;
+  const last = closes[closes.length - 1]?.time;
+
+  /** Valeur de la courbe à l'instant `time` : interpolée entre les deux clôtures qui l'entourent */
+  const curveAt = (time: number) => {
+    const after = closes.findIndex((close) => {
+      return close.time >= time;
+    });
+
+    if (after <= 0) {
+      return closes[Math.max(after, 0)].value;
+    }
+
+    const a = closes[after - 1];
+    const b = closes[after];
+
+    return (
+      a.value + ((b.value - a.value) * (time - a.time)) / (b.time - a.time)
+    );
+  };
 
   for (const trade of lastTrades(trades)) {
+    if (first === undefined) {
+      break;
+    }
+
+    const exact = trade.at ? Math.floor(Date.parse(trade.at) / 1000) : NaN;
+
+    if (!Number.isFinite(exact)) {
+      // sans heure : sur la clôture du jour coté (rien à insérer)
+      const day = snapDate(points, trade.date);
+
+      if (day) {
+        inserted.push({ interpolated: true, time: closeTime(day), trade });
+      }
+
+      continue;
+    }
+
+    if (exact < first - 86400 || exact > last + 7 * 86400) {
+      continue; // hors de l'historique affiché
+    }
+
     const sameListing =
       !trade.via &&
       trade.chartPrice === undefined &&
       (!trade.currency || !chartCurrency || trade.currency === chartCurrency);
-    let time = trade.at ? Math.floor(Date.parse(trade.at) / 1000) : NaN;
-
-    if (!sameListing || !Number.isFinite(time) || first === undefined) {
-      continue;
-    }
-
-    if (time < first - 86400 || time > last + 7 * 86400) {
-      continue; // hors de l'historique affiché
-    }
+    let time = exact;
 
     while (
       data.some((point) => {
@@ -340,8 +376,8 @@ export function seriesWithTrades(
       time++; // jamais deux valeurs au même instant
     }
 
-    data.push({ time, value: trade.price });
-    inserted.push({ time, trade });
+    data.push({ time, value: sameListing ? trade.price : curveAt(time) });
+    inserted.push({ interpolated: !sameListing, time, trade });
   }
 
   data.sort((a, b) => {
