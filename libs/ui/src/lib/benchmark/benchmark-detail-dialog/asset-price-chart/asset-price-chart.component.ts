@@ -227,7 +227,9 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
         }
       },
       rightPriceScale: { borderVisible: false },
-      timeScale: { borderVisible: false }
+      // 10 ans ≈ 2 500 séances (3 650 jours pour le bitcoin) : sous l'écart minimal par défaut
+      // (0,5 px par point), la bibliothèque refuse de dézoomer au-delà de ~5 ans (« 10 A » = « 5 A »)
+      timeScale: { borderVisible: false, minBarSpacing: 0.05 }
     });
 
     this.series = this.chart.addAreaSeries({
