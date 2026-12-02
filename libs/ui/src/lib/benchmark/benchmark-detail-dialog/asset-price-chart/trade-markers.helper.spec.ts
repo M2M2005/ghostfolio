@@ -1,4 +1,5 @@
 import {
+  companyKey,
   defaultRange,
   isRangeAvailable,
   lastTrades,
@@ -137,7 +138,7 @@ describe('trade-markers.helper (bourse-custom)', () => {
         via: 'ABEC.DE'
       }
     ]);
-    // sans ISIN connu : pas de rapprochement
+    // sans ISIN ni nom : pas de rapprochement
     expect(tradesForAsset(activites, { symbol: 'GOOG' })).toEqual([]);
     // des opérations sur la cotation elle-même : elles priment
     expect(
@@ -166,5 +167,64 @@ describe('trade-markers.helper (bourse-custom)', () => {
 
     expect(valueOnTradeDate(pts, '2026-10-03')).toBe(175);
     expect(valueOnTradeDate(pts, '2026-09-01')).toBeUndefined();
+  });
+
+  it('sans ISIN, rapproche les cotations par nom de société', () => {
+    expect(companyKey('Alphabet Inc.')).toBe('alphabet');
+    expect(companyKey('ALPHABET INC. CL.C')).toBe('alphabet');
+    expect(companyKey('TotalEnergies SE')).toBe('totalenergies');
+
+    const activites = [
+      {
+        assetProfile: {
+          currency: 'EUR',
+          isin: null,
+          name: 'Alphabet Inc.',
+          symbol: 'ABEC.DE'
+        },
+        date: new Date(2026, 9, 3),
+        type: 'BUY',
+        unitPrice: 150
+      },
+      {
+        assetProfile: {
+          currency: 'EUR',
+          isin: null,
+          name: 'Airbus SE',
+          symbol: 'AIR.PA'
+        },
+        date: new Date(2026, 9, 4),
+        type: 'BUY',
+        unitPrice: 160
+      }
+    ];
+
+    expect(
+      tradesForAsset(activites, {
+        isin: null,
+        name: 'Alphabet Inc.',
+        symbol: 'GOOG'
+      })
+    ).toEqual([
+      {
+        currency: 'EUR',
+        date: '2026-10-03',
+        price: 150,
+        type: 'BUY',
+        via: 'ABEC.DE'
+      }
+    ]);
+    // deux ISIN connus et différents : pas de rapprochement, même avec un nom proche
+    expect(
+      tradesForAsset(
+        [
+          {
+            ...activites[0],
+            assetProfile: { ...activites[0].assetProfile, isin: 'US02079K3059' }
+          }
+        ],
+        { isin: 'US02079K1079', name: 'Alphabet Inc.', symbol: 'GOOG' }
+      )
+    ).toEqual([]);
   });
 });

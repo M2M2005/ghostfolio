@@ -19,7 +19,12 @@ export interface Trade {
 
 /** Opération telle que renvoyée par l'API */
 export interface ActivityLike {
-  assetProfile?: { currency?: string; isin?: string | null; symbol?: string };
+  assetProfile?: {
+    currency?: string;
+    isin?: string | null;
+    name?: string | null;
+    symbol?: string;
+  };
   date: Date | string;
   type: string;
   unitPrice: number;
@@ -149,27 +154,58 @@ export function tradesFromActivities(
     );
 }
 
+/** « Alphabet Inc. » → « alphabet » : nom de société sans casse, ponctuation ni forme juridique */
+export function companyKey(name?: string | null): string {
+  return (name ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(
+      /\b(inc|incorporated|corp|corporation|co|company|ltd|limited|plc|sa|se|ag|nv|spa|ab|asa|oyj|group|holdings?|class [abc]|cl [abc])\b/g,
+      ' '
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Même action cotée ailleurs : même ISIN ; à défaut d'ISIN, même nom de société */
+function sameCompany(
+  a: { isin?: string | null; name?: string | null },
+  b: { isin?: string | null; name?: string | null }
+): boolean {
+  if (a.isin && b.isin) {
+    return a.isin === b.isin;
+  }
+
+  const key = companyKey(a.name);
+
+  return key.length > 0 && key === companyKey(b.name);
+}
+
 /**
  * Opérations à afficher sur la fiche d'un actif : les siennes ; à défaut, celles d'une autre cotation de la
- * même action (même code ISIN), par exemple ABEC.DE (Xetra, en euros) sur la fiche de GOOG (Nasdaq).
+ * même action (même ISIN, ou même nom de société si l'ISIN manque), par exemple ABEC.DE (Xetra, en euros)
+ * sur la fiche de GOOG (Nasdaq).
  */
 export function tradesForAsset(
   activities: ActivityLike[],
-  asset: { isin?: string | null; symbol: string }
+  asset: { isin?: string | null; name?: string | null; symbol: string }
 ): Trade[] {
   const own = activities.filter(({ assetProfile }) => {
     return assetProfile?.symbol === asset.symbol;
   });
 
-  if (own.length > 0 || !asset.isin) {
+  if (own.length > 0) {
     return tradesFromActivities(own);
   }
 
   return activities
     .filter(({ assetProfile }) => {
       return (
-        assetProfile?.isin === asset.isin &&
-        assetProfile?.symbol !== asset.symbol
+        !!assetProfile &&
+        assetProfile.symbol !== asset.symbol &&
+        sameCompany(assetProfile, asset)
       );
     })
     .flatMap((activity) => {

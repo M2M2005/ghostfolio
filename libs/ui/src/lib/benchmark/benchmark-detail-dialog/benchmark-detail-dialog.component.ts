@@ -226,6 +226,7 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
   private updateTrades() {
     this.trades = tradesForAsset(this.activities, {
       isin: this.assetProfile?.isin,
+      name: this.assetProfile?.name,
       symbol: this.data.symbol
     });
     this.changeDetectorRef.markForCheck();
