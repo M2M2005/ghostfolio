@@ -4,6 +4,15 @@
   <div>
     <div class="legend-date">{{ legendDate }}</div>
     <div class="legend-price">{{ formatPrice(legendPrice) }}</div>
+    @for (trade of legendDay; track trade.type) {
+      <div
+        class="legend-trade"
+        [class.text-danger]="trade.type === 'SELL'"
+        [class.text-success]="trade.type === 'BUY'"
+      >
+        {{ trade.type === 'BUY' ? '▲' : '▼' }} {{ trade.label }}
+      </div>
+    }
     <div class="legend">
       @for (item of legendGaps; track item.label) {
         <span class="legend-item">

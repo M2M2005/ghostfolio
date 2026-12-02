@@ -7,6 +7,8 @@ import { format } from 'date-fns';
 import { PricePoint, rangeStart } from '../asset-stats.helper';
 
 export interface Trade {
+  /** Prix converti dans la devise du graphique (opération passée sur une cotation dans une autre devise) */
+  chartPrice?: number;
   /** Devise du prix (celle de la cotation où l'opération a eu lieu) */
   currency?: string;
   date: string;
@@ -223,4 +225,55 @@ export function valueOnTradeDate(
   return points.find((point) => {
     return point.date === day;
   })?.value;
+}
+
+/**
+ * Prix où placer le point de l'opération sur le graphique (devise du graphique) : le prix réel ; s'il est
+ * dans une autre devise, le prix converti au taux du jour ; à défaut de taux, le cours de la courbe ce jour-là.
+ */
+export function placementPrice(
+  trade: Trade,
+  points: PricePoint[],
+  chartCurrency?: string
+): number | undefined {
+  if (trade.chartPrice !== undefined) {
+    return trade.chartPrice;
+  }
+
+  if (!trade.currency || !chartCurrency || trade.currency === chartCurrency) {
+    return trade.price;
+  }
+
+  return valueOnTradeDate(points, trade.date);
+}
+
+/** Dernière entrée / sortie placée sur ce jour de la courbe (survol du graphique) */
+export function tradesOnDay(
+  trades: Trade[],
+  points: PricePoint[],
+  day: string
+): Trade[] {
+  return lastTrades(trades).filter((trade) => {
+    return snapDate(points, trade.date) === day;
+  });
+}
+
+/** Paires de devises à convertir (« EUR-USD ») pour placer la dernière entrée / sortie au bon prix */
+export function conversionsNeeded(
+  trades: Trade[],
+  chartCurrency?: string
+): { date: string; pair: string }[] {
+  if (!chartCurrency) {
+    return [];
+  }
+
+  return lastTrades(trades)
+    .filter(({ chartPrice, currency }) => {
+      return (
+        chartPrice === undefined && !!currency && currency !== chartCurrency
+      );
+    })
+    .map(({ currency, date }) => {
+      return { date, pair: `${currency}-${chartCurrency}` };
+    });
 }

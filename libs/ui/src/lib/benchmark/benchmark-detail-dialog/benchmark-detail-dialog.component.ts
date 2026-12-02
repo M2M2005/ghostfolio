@@ -25,7 +25,7 @@ import {
 } from '@angular/material/dialog';
 import { format } from 'date-fns';
 import { NgxSkeletonLoaderModule } from 'ngx-skeleton-loader';
-import { catchError, of } from 'rxjs';
+import { catchError, forkJoin, map, of } from 'rxjs';
 
 import { consensusName } from '../analyst-columns.helper';
 import {
@@ -34,6 +34,7 @@ import {
 } from './asset-price-chart/asset-price-chart.component';
 import {
   ActivityLike,
+  conversionsNeeded,
   Trade,
   tradesForAsset
 } from './asset-price-chart/trade-markers.helper';
@@ -224,11 +225,47 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
   }
 
   private updateTrades() {
-    this.trades = tradesForAsset(this.activities, {
+    const trades = tradesForAsset(this.activities, {
       isin: this.assetProfile?.isin,
       name: this.assetProfile?.name,
       symbol: this.data.symbol
     });
+    const conversions = conversionsNeeded(trades, this.assetProfile?.currency);
+
+    this.trades = trades;
     this.changeDetectorRef.markForCheck();
+
+    if (conversions.length === 0) {
+      return;
+    }
+
+    // opération sur une cotation dans une autre devise (ABEC.DE en EUR sur GOOG en USD) : prix converti au
+    // taux du jour pour placer le point au bon niveau ; sans taux, le point reste sur la courbe
+    forkJoin(
+      conversions.map(({ date, pair }) => {
+        return this.dataService.fetchExchangeRate({ date, pair }).pipe(
+          map(({ marketPrice }) => {
+            return { date, pair, rate: marketPrice };
+          }),
+          catchError(() => {
+            return of(undefined);
+          })
+        );
+      })
+    )
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((rates) => {
+        this.trades = trades.map((trade) => {
+          const rate = rates.find((r) => {
+            return (
+              r?.date === trade.date &&
+              r.pair === `${trade.currency}-${this.assetProfile?.currency}`
+            );
+          })?.rate;
+
+          return rate ? { ...trade, chartPrice: trade.price * rate } : trade;
+        });
+        this.changeDetectorRef.markForCheck();
+      });
   }
 }

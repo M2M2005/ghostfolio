@@ -1,12 +1,15 @@
 import {
   companyKey,
+  conversionsNeeded,
   defaultRange,
   isRangeAvailable,
   lastTrades,
+  placementPrice,
   snapDate,
   Trade,
   tradesForAsset,
   tradesFromActivities,
+  tradesOnDay,
   valueOnTradeDate
 } from './trade-markers.helper';
 
@@ -226,5 +229,58 @@ describe('trade-markers.helper (bourse-custom)', () => {
         { isin: 'US02079K1079', name: 'Alphabet Inc.', symbol: 'GOOG' }
       )
     ).toEqual([]);
+  });
+
+  describe('placement exact des opérations', () => {
+    const pts = [
+      { date: '2026-10-02', value: 170 },
+      { date: '2026-10-05', value: 175 }
+    ];
+    const achatEur: Trade = {
+      currency: 'EUR',
+      date: '2026-10-03',
+      price: 150,
+      type: 'BUY',
+      via: 'ABEC.DE'
+    };
+
+    it('place le point au prix réel, pas sur la courbe', () => {
+      expect(
+        placementPrice(
+          { currency: 'USD', date: '2026-10-03', price: 168.2, type: 'BUY' },
+          pts,
+          'USD'
+        )
+      ).toBe(168.2);
+      expect(
+        placementPrice(
+          { date: '2026-10-03', price: 168.2, type: 'BUY' },
+          pts,
+          'USD'
+        )
+      ).toBe(168.2);
+    });
+
+    it('autre devise : prix converti, sinon cours de la courbe ce jour-là', () => {
+      expect(
+        placementPrice({ ...achatEur, chartPrice: 163.4 }, pts, 'USD')
+      ).toBe(163.4);
+      expect(placementPrice(achatEur, pts, 'USD')).toBe(175);
+    });
+
+    it('liste les conversions à demander (dernière entrée / sortie seulement)', () => {
+      expect(conversionsNeeded([achatEur], 'USD')).toEqual([
+        { date: '2026-10-03', pair: 'EUR-USD' }
+      ]);
+      expect(
+        conversionsNeeded([{ ...achatEur, chartPrice: 163.4 }], 'USD')
+      ).toEqual([]);
+      expect(conversionsNeeded([achatEur], 'EUR')).toEqual([]);
+    });
+
+    it('retrouve l’opération du jour survolé', () => {
+      expect(tradesOnDay([achatEur], pts, '2026-10-05')).toEqual([achatEur]);
+      expect(tradesOnDay([achatEur], pts, '2026-10-02')).toEqual([]);
+    });
   });
 });

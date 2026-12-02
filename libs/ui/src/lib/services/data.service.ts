@@ -863,6 +863,13 @@ export class DataService {
     return this.http.get<TagWithAccountAndActivityCount[]>('/api/v1/tags');
   }
 
+  // bourse-custom : taux de change d'un jour (« EUR-USD », date AAAA-MM-JJ)
+  public fetchExchangeRate({ date, pair }: { date: string; pair: string }) {
+    return this.http.get<{ marketPrice: number }>(
+      `/api/v1/exchange-rates/${pair}/${date}`
+    );
+  }
+
   // bourse-custom : vérification avant ajout à la liste de suivi
   public fetchWatchlistAnalystCheck({
     dataSource,

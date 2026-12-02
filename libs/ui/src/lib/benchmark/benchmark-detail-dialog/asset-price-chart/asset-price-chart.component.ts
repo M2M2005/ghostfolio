@@ -29,9 +29,10 @@ import {
   defaultRange,
   isRangeAvailable,
   lastTrades,
+  placementPrice,
   snapDate,
   Trade,
-  valueOnTradeDate
+  tradesOnDay
 } from './trade-markers.helper';
 
 export type { Trade } from './trade-markers.helper';
@@ -74,6 +75,8 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
   protected legendDate = '';
   protected legendGaps: { color: string; label: string; value?: number }[] = [];
   protected legendPrice?: number;
+  /** Opération du jour survolé (« ▲ Acheté ce jour à … ») */
+  protected legendDay: { label: string; type: Trade['type'] }[] = [];
   protected legendTrades: { label: string; type: Trade['type'] }[] = [];
   protected range = 365;
   protected readonly ranges = RANGES;
@@ -285,41 +288,60 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
       });
     }
 
-    // dernière entrée (▲) et dernière sortie (▼) ; sans opérations connues : le premier achat
+    // dernière entrée (▲) et dernière sortie (▼), placées à leur prix réel (et non sur la courbe) : un point
+    // sur une série d'une seule valeur, sa flèche et un trait pointillé au prix. Sans opérations connues : le
+    // premier achat au prix moyen.
     const trades = this.trades().length
       ? lastTrades(this.trades())
       : purchase
         ? [{ date: purchase.date, price: purchase.price, type: 'BUY' as const }]
         : [];
-    const markers = trades
-      .map((trade) => {
-        const time = snapDate(points, trade.date);
-        const buy = trade.type === 'BUY';
 
-        return time
-          ? {
-              color: buy
-                ? dark
-                  ? '#2fbf71'
-                  : '#0c8a4f'
-                : dark
-                  ? '#ef5d5d'
-                  : '#cf3a3a',
-              position: buy ? ('belowBar' as const) : ('aboveBar' as const),
-              shape: buy ? ('arrowUp' as const) : ('arrowDown' as const),
-              text: `${buy ? 'Achat' : 'Vente'} ${this.formatShortDate(trade.date)}`,
-              time: time as Time
-            }
-          : undefined;
-      })
-      .filter((marker) => {
-        return !!marker;
-      })
-      .sort((a, b) => {
-        return String(a.time).localeCompare(String(b.time));
+    for (const trade of trades) {
+      const time = snapDate(points, trade.date);
+      const price = placementPrice(trade, points, this.currency());
+
+      if (!time || price === undefined) {
+        continue;
+      }
+
+      const buy = trade.type === 'BUY';
+      const color = buy
+        ? dark
+          ? '#2fbf71'
+          : '#0c8a4f'
+        : dark
+          ? '#ef5d5d'
+          : '#cf3a3a';
+      const point = this.chart.addLineSeries({
+        color,
+        crosshairMarkerVisible: false,
+        lastValueVisible: false,
+        lineVisible: false,
+        pointMarkersRadius: 4,
+        pointMarkersVisible: true,
+        priceLineVisible: false
       });
 
-    this.series.setMarkers(markers);
+      point.setData([{ time: time as Time, value: price }]);
+      point.setMarkers([
+        {
+          color,
+          position: buy ? 'belowBar' : 'aboveBar',
+          shape: buy ? 'arrowUp' : 'arrowDown',
+          text: buy ? 'Achat' : 'Vente',
+          time: time as Time
+        }
+      ]);
+      point.createPriceLine({
+        axisLabelVisible: true,
+        color,
+        lineStyle: LineStyle.Dotted,
+        lineWidth: 1,
+        price,
+        title: buy ? 'Achat' : 'Vente'
+      });
+    }
 
     this.chart.subscribeCrosshairMove((param: MouseEventParams) => {
       const value = param.time
@@ -379,27 +401,49 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
     ];
     this.legendTrades = lastTrades(this.trades())
       .reverse()
-      .map(({ currency, date, price: tradePrice, type, via }) => {
-        // écart mesuré sur la courbe affichée : même devise, même si l'opération a eu lieu ailleurs
-        const reference = valueOnTradeDate(points, date);
-        const amount = `${tradePrice.toLocaleString(this.locale(), {
-          maximumFractionDigits: 2,
-          minimumFractionDigits: 2
-        })} ${currency ?? this.currency() ?? ''}`.trim();
+      .map((trade) => {
+        // écart mesuré dans la devise du graphique, même si l'opération a eu lieu sur une autre cotation
+        const reference = placementPrice(trade, points, this.currency());
 
         return {
-          label: `${type === 'BUY' ? 'Dernier achat' : 'Dernière vente'} le ${this.formatShortDate(
-            date,
+          label: `${trade.type === 'BUY' ? 'Dernier achat' : 'Dernière vente'} le ${this.formatShortDate(
+            trade.date,
             true
-          )} à ${amount}${via ? ` (via ${via})` : ''}${
+          )} à ${this.tradeAmount(trade)}${
             price === undefined || !reference
               ? ''
               : ` · ${this.formatGap(price / reference - 1)} depuis`
           }`,
-          type
+          type: trade.type
         };
       });
+    this.legendDay =
+      date === undefined || !this.legendDate.startsWith('Le ')
+        ? []
+        : tradesOnDay(this.trades(), points, date).map((trade) => {
+            return {
+              label: `${trade.type === 'BUY' ? 'Acheté' : 'Vendu'} ce jour à ${this.tradeAmount(trade)}`,
+              type: trade.type
+            };
+          });
     this.changeDetectorRef.markForCheck();
+  }
+
+  /** « 150,00 EUR (via ABEC.DE) » ; converti : « 163,40 USD (150,00 EUR via ABEC.DE) » */
+  private tradeAmount({ chartPrice, currency, price, via }: Trade): string {
+    const amount = (value: number, unit?: string) => {
+      return `${value.toLocaleString(this.locale(), {
+        maximumFractionDigits: 2,
+        minimumFractionDigits: 2
+      })} ${unit ?? ''}`.trim();
+    };
+    const original = amount(price, currency ?? this.currency());
+
+    if (chartPrice !== undefined) {
+      return `${amount(chartPrice, this.currency())} (${original}${via ? ` via ${via}` : ''})`;
+    }
+
+    return `${original}${via ? ` (via ${via})` : ''}`;
   }
 
   /** « 03/10 » ou « 03/10/2026 » */
