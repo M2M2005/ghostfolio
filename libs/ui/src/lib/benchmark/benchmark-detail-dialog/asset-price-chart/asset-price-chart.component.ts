@@ -30,7 +30,8 @@ import {
   isRangeAvailable,
   lastTrades,
   snapDate,
-  Trade
+  Trade,
+  valueOnTradeDate
 } from './trade-markers.helper';
 
 export type { Trade } from './trade-markers.helper';
@@ -378,15 +379,22 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
     ];
     this.legendTrades = lastTrades(this.trades())
       .reverse()
-      .map(({ date, price: tradePrice, type }) => {
+      .map(({ currency, date, price: tradePrice, type, via }) => {
+        // écart mesuré sur la courbe affichée : même devise, même si l'opération a eu lieu ailleurs
+        const reference = valueOnTradeDate(points, date);
+        const amount = `${tradePrice.toLocaleString(this.locale(), {
+          maximumFractionDigits: 2,
+          minimumFractionDigits: 2
+        })} ${currency ?? this.currency() ?? ''}`.trim();
+
         return {
           label: `${type === 'BUY' ? 'Dernier achat' : 'Dernière vente'} le ${this.formatShortDate(
             date,
             true
-          )} à ${this.formatPrice(tradePrice)}${
-            price === undefined
+          )} à ${amount}${via ? ` (via ${via})` : ''}${
+            price === undefined || !reference
               ? ''
-              : ` (${this.formatGap(price / tradePrice - 1)} depuis)`
+              : ` · ${this.formatGap(price / reference - 1)} depuis`
           }`,
           type
         };

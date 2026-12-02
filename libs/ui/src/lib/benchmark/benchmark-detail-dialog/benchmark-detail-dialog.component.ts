@@ -33,8 +33,9 @@ import {
   Purchase
 } from './asset-price-chart/asset-price-chart.component';
 import {
+  ActivityLike,
   Trade,
-  tradesFromActivities
+  tradesForAsset
 } from './asset-price-chart/trade-markers.helper';
 import {
   changeSince,
@@ -70,6 +71,8 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
   public stats: { label: string; percent?: number; text?: string }[] = [];
   public points: PricePoint[] = [];
   public trades: Trade[] = [];
+
+  private activities: ActivityLike[] = [];
   public targetLines: TargetLine[] = [];
   public value: number;
 
@@ -107,17 +110,14 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
         }
       });
 
-    // bourse-custom : dernière entrée / sortie sur le graphique
+    // bourse-custom : dernière entrée / sortie sur le graphique (toutes les opérations : celles d'une autre
+    // cotation de la même action comptent aussi, ex. ABEC.DE sur la fiche de GOOG)
     this.dataService
       .fetchActivities({
         activityTypes: ['BUY', 'SELL'],
-        filters: [
-          { id: this.data.dataSource, type: 'DATA_SOURCE' },
-          { id: this.data.symbol, type: 'SYMBOL' }
-        ],
         sortColumn: 'date',
         sortDirection: 'desc',
-        take: 100
+        take: 1000
       })
       .pipe(
         catchError(() => {
@@ -126,8 +126,8 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((response) => {
-        this.trades = tradesFromActivities(response?.activities ?? []);
-        this.changeDetectorRef.markForCheck();
+        this.activities = response?.activities ?? [];
+        this.updateTrades();
       });
 
     this.dataService
@@ -138,6 +138,7 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(({ assetProfile, marketData }) => {
         this.assetProfile = assetProfile;
+        this.updateTrades();
 
         this.historicalDataItems = marketData.map(
           ({ date, marketPrice }, index) => {
@@ -220,5 +221,13 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
 
   public onClose() {
     this.dialogRef.close();
+  }
+
+  private updateTrades() {
+    this.trades = tradesForAsset(this.activities, {
+      isin: this.assetProfile?.isin,
+      symbol: this.data.symbol
+    });
+    this.changeDetectorRef.markForCheck();
   }
 }

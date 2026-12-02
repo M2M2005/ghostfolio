@@ -4,7 +4,9 @@ import {
   lastTrades,
   snapDate,
   Trade,
-  tradesFromActivities
+  tradesForAsset,
+  tradesFromActivities,
+  valueOnTradeDate
 } from './trade-markers.helper';
 
 const RANGES = [30, 91, 182, 365, 1826, 3652, 0];
@@ -102,8 +104,67 @@ describe('trade-markers.helper (bourse-custom)', () => {
         { date: new Date(2026, 10, 15), type: 'DIVIDEND', unitPrice: 1 }
       ])
     ).toEqual([
-      { date: '2026-10-03', price: 11, type: 'BUY' },
-      { date: '2026-11-12', price: 20, type: 'SELL' }
+      { currency: undefined, date: '2026-10-03', price: 11, type: 'BUY' },
+      { currency: undefined, date: '2026-11-12', price: 20, type: 'SELL' }
     ]);
+  });
+
+  it('reprend les opérations d’une autre cotation de la même action (même ISIN)', () => {
+    const goog = { isin: 'US02079K1079', symbol: 'GOOG' };
+    const abec = { currency: 'EUR', isin: 'US02079K1079', symbol: 'ABEC.DE' };
+    const autre = { currency: 'EUR', isin: 'FR0000120271', symbol: 'TTE.PA' };
+    const activites = [
+      {
+        assetProfile: abec,
+        date: new Date(2026, 9, 3),
+        type: 'BUY',
+        unitPrice: 150
+      },
+      {
+        assetProfile: autre,
+        date: new Date(2026, 9, 4),
+        type: 'BUY',
+        unitPrice: 60
+      }
+    ];
+
+    expect(tradesForAsset(activites, goog)).toEqual([
+      {
+        currency: 'EUR',
+        date: '2026-10-03',
+        price: 150,
+        type: 'BUY',
+        via: 'ABEC.DE'
+      }
+    ]);
+    // sans ISIN connu : pas de rapprochement
+    expect(tradesForAsset(activites, { symbol: 'GOOG' })).toEqual([]);
+    // des opérations sur la cotation elle-même : elles priment
+    expect(
+      tradesForAsset(
+        [
+          ...activites,
+          {
+            assetProfile: { ...goog, currency: 'USD' },
+            date: new Date(2026, 10, 1),
+            type: 'SELL',
+            unitPrice: 180
+          }
+        ],
+        goog
+      )
+    ).toEqual([
+      { currency: 'USD', date: '2026-11-01', price: 180, type: 'SELL' }
+    ]);
+  });
+
+  it('donne le cours de la courbe le jour du marqueur', () => {
+    const pts = [
+      { date: '2026-10-02', value: 170 },
+      { date: '2026-10-05', value: 175 }
+    ];
+
+    expect(valueOnTradeDate(pts, '2026-10-03')).toBe(175);
+    expect(valueOnTradeDate(pts, '2026-09-01')).toBeUndefined();
   });
 });

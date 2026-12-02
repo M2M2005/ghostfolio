@@ -7,10 +7,23 @@ import { format } from 'date-fns';
 import { PricePoint, rangeStart } from '../asset-stats.helper';
 
 export interface Trade {
+  /** Devise du prix (celle de la cotation où l'opération a eu lieu) */
+  currency?: string;
   date: string;
   /** Prix unitaire, dans la devise de l'actif */
   price: number;
   type: 'BUY' | 'SELL';
+  /** Opération passée sur une autre cotation de la même action (ex. ABEC.DE pour GOOG) */
+  via?: string;
+}
+
+/** Opération telle que renvoyée par l'API */
+export interface ActivityLike {
+  assetProfile?: { currency?: string; isin?: string | null; symbol?: string };
+  date: Date | string;
+  type: string;
+  unitPrice: number;
+  unitPriceInAssetProfileCurrency?: number;
 }
 
 /** Marge tolérée (jours) avant de considérer qu'une période dépasse l'historique disponible */
@@ -110,22 +123,68 @@ export function defaultRange(
 
 /** Opérations renvoyées par l'API (achats et ventes seulement) → opérations du graphique */
 export function tradesFromActivities(
-  activities: {
-    date: Date | string;
-    type: string;
-    unitPrice: number;
-    unitPriceInAssetProfileCurrency?: number;
-  }[]
+  activities: ActivityLike[],
+  via?: string
 ): Trade[] {
   return activities
     .filter(({ type }) => {
       return type === 'BUY' || type === 'SELL';
     })
-    .map(({ date, type, unitPrice, unitPriceInAssetProfileCurrency }) => {
-      return {
-        date: format(new Date(date), DATE_FORMAT),
-        price: unitPriceInAssetProfileCurrency ?? unitPrice,
-        type: type as Trade['type']
-      };
+    .map(
+      ({
+        assetProfile,
+        date,
+        type,
+        unitPrice,
+        unitPriceInAssetProfileCurrency
+      }) => {
+        return {
+          currency: assetProfile?.currency,
+          date: format(new Date(date), DATE_FORMAT),
+          price: unitPriceInAssetProfileCurrency ?? unitPrice,
+          type: type as Trade['type'],
+          ...(via ? { via } : {})
+        };
+      }
+    );
+}
+
+/**
+ * Opérations à afficher sur la fiche d'un actif : les siennes ; à défaut, celles d'une autre cotation de la
+ * même action (même code ISIN), par exemple ABEC.DE (Xetra, en euros) sur la fiche de GOOG (Nasdaq).
+ */
+export function tradesForAsset(
+  activities: ActivityLike[],
+  asset: { isin?: string | null; symbol: string }
+): Trade[] {
+  const own = activities.filter(({ assetProfile }) => {
+    return assetProfile?.symbol === asset.symbol;
+  });
+
+  if (own.length > 0 || !asset.isin) {
+    return tradesFromActivities(own);
+  }
+
+  return activities
+    .filter(({ assetProfile }) => {
+      return (
+        assetProfile?.isin === asset.isin &&
+        assetProfile?.symbol !== asset.symbol
+      );
+    })
+    .flatMap((activity) => {
+      return tradesFromActivities([activity], activity.assetProfile?.symbol);
     });
+}
+
+/** Cours de la courbe au jour où le marqueur est placé (pour comparer dans la même devise). */
+export function valueOnTradeDate(
+  points: PricePoint[],
+  date: string
+): number | undefined {
+  const day = snapDate(points, date);
+
+  return points.find((point) => {
+    return point.date === day;
+  })?.value;
 }
