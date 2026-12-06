@@ -106,6 +106,21 @@
     }
   }
 
+  .watch {
+    white-space: nowrap;
+
+    ion-icon {
+      vertical-align: -2px;
+    }
+  }
+
+  .watched {
+    color: var(--gf-theme-primary-500);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
   .empty {
     color: rgba(var(--palette-foreground-base), 0.6);
     margin-top: 32px;

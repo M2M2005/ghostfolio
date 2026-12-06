@@ -8,6 +8,7 @@ import {
   ScreenerRules
 } from '@ghostfolio/common/interfaces';
 import { hasPermission, permissions } from '@ghostfolio/common/permissions';
+import { DataSource } from '@ghostfolio/prisma/enums';
 import { heatClass } from '@ghostfolio/ui/benchmark/analyst-columns.helper';
 import { DataService } from '@ghostfolio/ui/services';
 
@@ -24,7 +25,7 @@ import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { IonIcon } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
-import { optionsOutline, refreshOutline } from 'ionicons/icons';
+import { addOutline, optionsOutline, refreshOutline } from 'ionicons/icons';
 import { filter } from 'rxjs';
 
 /** Pendant une analyse, on relit l'avancement toutes les 4 s */
@@ -41,7 +42,11 @@ const SUIVI_MS = 4000;
 export class GfHomeTop500Component implements OnInit {
   protected readonly heatClass = heatClass;
 
+  /** Symboles en cours d'ajout à la liste de suivi / déjà suivis ; erreur du dernier ajout */
+  protected readonly adding = signal<ReadonlySet<string>>(new Set());
+  protected readonly addError = signal<string | undefined>(undefined);
   protected readonly canEdit = signal(false);
+  protected readonly watched = signal<ReadonlySet<string>>(new Set());
   protected readonly draft = signal<ScreenerRules | undefined>(undefined);
   protected readonly loading = signal(true);
   protected readonly response = signal<ScreenerResponse | undefined>(undefined);
@@ -54,7 +59,7 @@ export class GfHomeTop500Component implements OnInit {
   private readonly userService = inject(UserService);
 
   public constructor() {
-    addIcons({ optionsOutline, refreshOutline });
+    addIcons({ addOutline, optionsOutline, refreshOutline });
     this.destroyRef.onDestroy(() => {
       clearTimeout(this.suivi);
     });
@@ -74,6 +79,28 @@ export class GfHomeTop500Component implements OnInit {
       });
 
     this.load();
+    this.loadWatchlist();
+  }
+
+  /** Ajoute l'entreprise à la liste de suivi (Ghostfolio crée sa fiche et télécharge son historique) */
+  protected onWatch(item: ScreenerItem) {
+    this.addError.set(undefined);
+    this.adding.set(new Set([...this.adding(), item.symbol]));
+    this.dataService
+      .postWatchlistItem({ dataSource: DataSource.YAHOO, symbol: item.symbol })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        error: () => {
+          this.adding.set(this.without(this.adding(), item.symbol));
+          this.addError.set(
+            `Impossible d'ajouter ${item.name} (${item.symbol}) à la liste de suivi.`
+          );
+        },
+        next: () => {
+          this.adding.set(this.without(this.adding(), item.symbol));
+          this.watched.set(new Set([...this.watched(), item.symbol]));
+        }
+      });
   }
 
   /** « Achat+ » (≤ 1,5), « Achat » (≤ 2,5)… : même échelle que Yahoo */
@@ -170,6 +197,25 @@ export class GfHomeTop500Component implements OnInit {
     if (draft) {
       this.draft.set({ ...draft, [key]: Number(value) });
     }
+  }
+
+  private loadWatchlist() {
+    this.dataService
+      .fetchWatchlist()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ watchlist }) => {
+        this.watched.set(
+          new Set(
+            watchlist.map(({ symbol }) => {
+              return symbol;
+            })
+          )
+        );
+      });
+  }
+
+  private without(set: ReadonlySet<string>, value: string) {
+    return new Set([...set].filter((item) => item !== value));
   }
 
   private load(thenRefresh = false) {
