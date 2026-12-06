@@ -1,6 +1,7 @@
 import { GfHomeHoldingsComponent } from '@ghostfolio/client/components/home-holdings/home-holdings.component';
 import { GfHomeOverviewComponent } from '@ghostfolio/client/components/home-overview/home-overview.component';
 import { GfHomeSummaryComponent } from '@ghostfolio/client/components/home-summary/home-summary.component';
+import { GfHomeTop500Component } from '@ghostfolio/client/components/home-top500/home-top500.component';
 import { GfHomeWatchlistComponent } from '@ghostfolio/client/components/home-watchlist/home-watchlist.component';
 import { GfWatchlistDialogHostComponent } from '@ghostfolio/client/components/home-watchlist/watchlist-dialog-host/watchlist-dialog-host.component';
 import { GfMarketsComponent } from '@ghostfolio/client/components/markets/markets.component';
@@ -33,6 +34,11 @@ export const routes: Routes = [
         path: internalRoutes.home.subRoutes.markets.path,
         component: GfMarketsComponent,
         title: internalRoutes.home.subRoutes.markets.title
+      },
+      {
+        path: internalRoutes.home.subRoutes.top500.path,
+        component: GfHomeTop500Component,
+        title: internalRoutes.home.subRoutes.top500.title
       },
       {
         children: [

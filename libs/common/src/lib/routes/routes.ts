@@ -153,6 +153,12 @@ export const internalRoutes = {
         routerLink: ['/home', 'summary'],
         title: $localize`Summary`
       },
+      // bourse-custom : filtre « Top 500 mondial »
+      top500: {
+        path: 'top-500',
+        routerLink: ['/home', 'top-500'],
+        title: 'Top 500'
+      },
       watchlist: {
         path: 'watchlist',
         routerLink: ['/home', 'watchlist'],

@@ -12,6 +12,7 @@ import {
   UpdateAccessDto,
   UpdateAccountDto,
   UpdateBulkMarketDataDto,
+  UpdateScreenerRulesDto,
   UpdateOrderDto,
   UpdateOwnAccessTokenDto,
   UpdatePlatformDto,
@@ -62,6 +63,8 @@ import {
   PortfolioReportResponse,
   PublicPortfolioResponse,
   RedeemCouponResponse,
+  ScreenerResponse,
+  ScreenerRules,
   SymbolResponse,
   User,
   UserItem,
@@ -861,6 +864,19 @@ export class DataService {
 
   public fetchTags() {
     return this.http.get<TagWithAccountAndActivityCount[]>('/api/v1/tags');
+  }
+
+  // bourse-custom : filtre « Top 500 mondial »
+  public fetchScreener() {
+    return this.http.get<ScreenerResponse>('/api/v1/screener');
+  }
+
+  public postScreenerRefresh() {
+    return this.http.post<{ started: boolean }>('/api/v1/screener/refresh', {});
+  }
+
+  public putScreenerRules(rules: UpdateScreenerRulesDto) {
+    return this.http.put<ScreenerRules>('/api/v1/screener/rules', rules);
   }
 
   // bourse-custom : taux de change d'un jour (« EUR-USD », date AAAA-MM-JJ)

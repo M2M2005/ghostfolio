@@ -20,6 +20,7 @@ import {
   albumsOutline,
   analyticsOutline,
   bookmarkOutline,
+  trophyOutline,
   newspaperOutline,
   readerOutline
 } from 'ionicons/icons';
@@ -71,6 +72,11 @@ export class GfHomePageComponent implements OnInit {
               routerLink: internalRoutes.home.subRoutes.watchlist.routerLink
             },
             {
+              iconName: 'trophy-outline',
+              label: internalRoutes.home.subRoutes.top500.title,
+              routerLink: internalRoutes.home.subRoutes.top500.routerLink
+            },
+            {
               iconName: 'newspaper-outline',
               label: internalRoutes.home.subRoutes.markets.title,
               routerLink: internalRoutes.home.subRoutes.markets.routerLink
@@ -85,6 +91,7 @@ export class GfHomePageComponent implements OnInit {
       albumsOutline,
       analyticsOutline,
       bookmarkOutline,
+      trophyOutline,
       newspaperOutline,
       readerOutline
     });

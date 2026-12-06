@@ -81,6 +81,33 @@ export class YahooFinanceService implements DataProviderInterface {
     }
   }
 
+  /** Cours et données d'analystes d'un symbole quelconque, pour le filtre « Top 500 » (bourse-custom) */
+  public async getScreenerQuote(symbol: string): Promise<
+    | {
+        analyst?: AnalystData;
+        currency?: string;
+        price?: number;
+      }
+    | undefined
+  > {
+    try {
+      const summary = (await this.yahooFinance.quoteSummary(symbol, {
+        modules: ['financialData', 'price']
+      })) as any;
+      const price =
+        summary?.financialData?.currentPrice ??
+        summary?.price?.regularMarketPrice;
+
+      return {
+        analyst: parseAnalystData(summary),
+        currency: summary?.price?.currency,
+        price: typeof price === 'number' && price > 0 ? price : undefined
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
   public async getAssetProfile({
     symbol
   }: GetAssetProfileParams): Promise<Partial<SymbolProfile>> {

@@ -826,6 +826,19 @@ exports[`AppModule should keep the security of each route 1`] = `
       "RedactValuesInResponseInterceptor",
     ],
   },
+  "GET /screener": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+      "ImpersonationGuard",
+      "ScopeGuard",
+    ],
+    "interceptors": [],
+    "permission": "readWatchlist",
+    "scopes": [
+      "watchlist:read",
+    ],
+  },
   "GET /sitemap.xml (version neutral)": {
     "guards": [],
     "interceptors": [],
@@ -937,6 +950,21 @@ exports[`AppModule should keep the security of each route 1`] = `
       "TransformDataSourceInResponseInterceptor",
     ],
     "permission": "readWatchlist",
+    "scopes": [
+      "watchlist:read",
+    ],
+  },
+  "GET /watchlist/analyst-check/:dataSource/:symbol": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+      "ImpersonationGuard",
+      "ScopeGuard",
+    ],
+    "interceptors": [
+      "TransformDataSourceInRequestInterceptor",
+    ],
+    "permission": "createWatchlistItem",
     "scopes": [
       "watchlist:read",
     ],
@@ -1292,6 +1320,19 @@ exports[`AppModule should keep the security of each route 1`] = `
     "interceptors": [],
     "permission": "createPlatform",
   },
+  "POST /screener/refresh": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+      "ImpersonationGuard",
+      "ScopeGuard",
+    ],
+    "interceptors": [],
+    "permission": "createWatchlistItem",
+    "scopes": [
+      "watchlist:create",
+    ],
+  },
   "POST /subscription/redeem-coupon": {
     "allowDuringImpersonation": true,
     "guards": [
@@ -1470,6 +1511,19 @@ exports[`AppModule should keep the security of each route 1`] = `
     "permission": "updateActivity",
     "scopes": [
       "activity:update",
+    ],
+  },
+  "PUT /screener/rules": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+      "ImpersonationGuard",
+      "ScopeGuard",
+    ],
+    "interceptors": [],
+    "permission": "createWatchlistItem",
+    "scopes": [
+      "watchlist:create",
     ],
   },
   "PUT /tags/:id": {

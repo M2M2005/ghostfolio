@@ -40,6 +40,11 @@ export function buildSideNav(user?: User): SideNavSection[] {
           routerLink: internalRoutes.home.subRoutes.watchlist.routerLink
         },
         {
+          iconName: 'trophy-outline',
+          label: internalRoutes.home.subRoutes.top500.title,
+          routerLink: internalRoutes.home.subRoutes.top500.routerLink
+        },
+        {
           iconName: 'newspaper-outline',
           label: internalRoutes.home.subRoutes.markets.title,
           routerLink: internalRoutes.home.subRoutes.markets.routerLink

@@ -17,6 +17,7 @@ describe('buildSideNav (bourse-custom)', () => {
       '/home/holdings',
       '/home/summary',
       '/home/watchlist',
+      '/home/top-500',
       '/home/markets'
     ]);
   });

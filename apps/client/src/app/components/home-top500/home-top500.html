@@ -1,0 +1,180 @@
+<div class="container" style="max-width: 1400px">
+  <h1 class="d-none d-sm-block h3 mb-2 text-center">Top 500</h1>
+
+  @if (response(); as r) {
+    <p class="intro text-center">
+      Grandes entreprises mondiales dont <b>même l'analyste le plus prudent</b>
+      voit une hausse : objectif bas ≥
+      <b>+{{ r.rules.lowPotentialMinPct }} %</b>, note ≤
+      <b>{{ number(r.rules.recommendationMax, 1) }}</b
+      >, au moins <b>{{ r.rules.minAnalysts }}</b> analystes, parmi les
+      <b>{{ r.rules.size }}</b> premières capitalisations.
+    </p>
+
+    <div class="toolbar mb-3">
+      <div class="meta">
+        @if (r.status.running) {
+          <span class="running"
+            >Analyse en cours… {{ r.status.done }} /
+            {{ r.status.total || '…' }}</span
+          >
+        } @else if (r.updatedAt) {
+          Analysé {{ updatedAt() }} · {{ r.withData }} / {{ r.scanned }}
+          entreprises avec des données d'analystes · analyse automatique chaque
+          jour de semaine à 7 h
+        } @else {
+          Pas encore d'analyse.
+        }
+        @if (r.status.error && !r.status.running) {
+          <div class="text-danger">⚠️ {{ r.status.error }}</div>
+        }
+      </div>
+      @if (canEdit()) {
+        <div class="actions">
+          <button mat-stroked-button type="button" (click)="onEditRules()">
+            <ion-icon class="me-1" name="options-outline" />
+            Règles
+          </button>
+          <button
+            color="primary"
+            mat-flat-button
+            type="button"
+            [disabled]="r.status.running"
+            (click)="onRefresh()"
+          >
+            <ion-icon class="me-1" name="refresh-outline" />
+            Actualiser
+          </button>
+        </div>
+      }
+    </div>
+
+    @if (draft(); as d) {
+      <form class="rules mb-3" (ngSubmit)="onSaveRules()">
+        <label>
+          Objectif bas minimum (%)
+          <input
+            name="lowPotentialMinPct"
+            step="1"
+            type="number"
+            [ngModel]="d.lowPotentialMinPct"
+            (ngModelChange)="setDraft('lowPotentialMinPct', $event)"
+          />
+        </label>
+        <label>
+          Note maximale (1 = achat fort)
+          <input
+            max="5"
+            min="1"
+            name="recommendationMax"
+            step="0.1"
+            type="number"
+            [ngModel]="d.recommendationMax"
+            (ngModelChange)="setDraft('recommendationMax', $event)"
+          />
+        </label>
+        <label>
+          Analystes minimum
+          <input
+            min="0"
+            name="minAnalysts"
+            step="1"
+            type="number"
+            [ngModel]="d.minAnalysts"
+            (ngModelChange)="setDraft('minAnalysts', $event)"
+          />
+        </label>
+        <label>
+          Taille du classement
+          <input
+            max="1000"
+            min="10"
+            name="size"
+            step="50"
+            type="number"
+            [ngModel]="d.size"
+            (ngModelChange)="setDraft('size', $event)"
+          />
+        </label>
+        <div class="rules-actions">
+          <button mat-button type="button" (click)="draft.set(undefined)">
+            Annuler
+          </button>
+          <button color="primary" mat-flat-button type="submit">
+            Enregistrer
+          </button>
+        </div>
+        <p class="hint">
+          Les règles s'appliquent tout de suite à la dernière analyse. Agrandir
+          le classement relance une analyse (≈ 4 min pour 500 entreprises).
+        </p>
+      </form>
+    }
+
+    @if (r.items.length === 0) {
+      <p class="empty text-center">
+        @if (r.updatedAt) {
+          Aucune entreprise ne respecte les règles aujourd'hui.
+        } @else {
+          Lance une première analyse avec « Actualiser » (≈ 4 minutes).
+        }
+      </p>
+    } @else {
+      <div class="table-wrap">
+        <table class="gf-table w-100">
+          <thead>
+            <tr>
+              <th>Entreprise</th>
+              <th class="text-right">Rang</th>
+              <th class="text-right">Cours</th>
+              <th class="text-right">Objectif bas</th>
+              <th class="text-right d-none d-md-table-cell">Objectif médian</th>
+              <th>Consensus</th>
+              <th class="text-right d-none d-sm-table-cell">Analystes</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of r.items; track item.symbol) {
+              <tr>
+                <td>
+                  <div class="name">{{ item.name }}</div>
+                  <a
+                    class="symbol"
+                    rel="noopener"
+                    target="_blank"
+                    title="Voir sur Yahoo Finance"
+                    [href]="yahooUrl(item.symbol)"
+                    >{{ item.symbol }}</a
+                  >
+                  <span class="country"> · {{ item.country }}</span>
+                </td>
+                <td class="text-right">#{{ item.rank }}</td>
+                <td class="text-right">{{ price(item) }}</td>
+                <td class="text-right">
+                  <span [class]="heatClass(item.lowPotential, 0.1)">{{
+                    percent(item.lowPotential)
+                  }}</span>
+                </td>
+                <td class="text-right d-none d-md-table-cell">
+                  <span [class]="heatClass(item.medianPotential, 0.1)">{{
+                    percent(item.medianPotential)
+                  }}</span>
+                </td>
+                <td>
+                  <span class="pill pill-buy">{{
+                    consensus(item.recommendationMean)
+                  }}</span>
+                </td>
+                <td class="text-right d-none d-sm-table-cell">
+                  {{ item.numberOfAnalysts }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  } @else if (loading()) {
+    <p class="empty text-center">Chargement…</p>
+  }
+</div>

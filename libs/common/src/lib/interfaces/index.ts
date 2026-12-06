@@ -100,6 +100,13 @@ import type { WatchlistResponse } from './responses/watchlist-response.interface
 import type { RuleSettings } from './rule-settings.interface';
 import type { ScraperConfiguration } from './scraper-configuration.interface';
 import type {
+  ScreenerItem,
+  ScreenerRawItem,
+  ScreenerResponse,
+  ScreenerRules,
+  ScreenerStatus
+} from './screener.interface';
+import type {
   AssertionCredentialJSON,
   AttestationCredentialJSON,
   PublicKeyCredentialCreationOptionsJSON,
@@ -116,6 +123,11 @@ import type { XRayRulesSettings } from './x-ray-rules-settings.interface';
 
 export {
   Access,
+  ScreenerItem,
+  ScreenerRawItem,
+  ScreenerResponse,
+  ScreenerRules,
+  ScreenerStatus,
   AnalystCheckResponse,
   AnalystData,
   AccessResponse,
