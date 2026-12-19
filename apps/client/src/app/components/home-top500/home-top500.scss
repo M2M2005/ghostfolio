@@ -126,3 +126,35 @@
     margin-top: 32px;
   }
 }
+
+// thème sombre : textes en blanc (atténué pour les secondaires), comme le reste du site
+:host-context(.theme-dark) {
+  color: rgba(var(--palette-foreground-base-dark), 1);
+
+  .intro {
+    color: rgba(var(--palette-foreground-base-dark), 0.7);
+  }
+
+  .meta,
+  .symbol,
+  .country,
+  .empty {
+    color: rgba(var(--palette-foreground-base-dark), 0.6);
+  }
+
+  .hint {
+    color: rgba(var(--palette-foreground-base-dark), 0.55);
+  }
+
+  .rules {
+    border-color: rgba(var(--palette-foreground-base-dark), 0.12);
+
+    input {
+      border-color: rgba(var(--palette-foreground-base-dark), 0.2);
+    }
+  }
+
+  .gf-table {
+    border-color: rgba(var(--palette-foreground-base-dark), 0.12);
+  }
+}
