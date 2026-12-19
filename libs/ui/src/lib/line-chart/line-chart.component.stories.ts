@@ -254,7 +254,7 @@ export const AvecObjectifs: Story = {
     showXAxis: true,
     showYAxis: true,
     targetLines: [
-      { color: '#1baf7a', label: 'Objectif moyen · 690,4 USD', value: 690.4 },
+      { color: '#1baf7a', label: 'Objectif médian · 690,4 USD', value: 690.4 },
       { color: '#eda100', label: 'Objectif bas · 520 USD', value: 520 }
     ]
   },

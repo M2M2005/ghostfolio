@@ -17,11 +17,11 @@ export function targetLines(
   };
   const lines: TargetLine[] = [];
 
-  if (analyst?.targetMean) {
+  if (analyst?.targetMedian) {
     lines.push({
       color: '#1baf7a',
-      label: `Objectif moyen · ${format(analyst.targetMean)}`,
-      value: analyst.targetMean
+      label: `Objectif médian · ${format(analyst.targetMedian)}`,
+      value: analyst.targetMedian
     });
   }
 
