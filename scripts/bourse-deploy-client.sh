@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # bourse-custom — mise à jour RAPIDE de l'interface (style, affichage) sans reconstruire l'image Docker.
 # Compile l'interface en français sur le PC, l'envoie sur la VM et la remplace dans le conteneur en marche.
-# Limite : perdu si le conteneur est recréé depuis une image plus ancienne → pousser le code et
-# reconstruire l'image ensuite (bourse-build-image.sh) pour que la modification soit permanente.
+# Limite : perdu quand le conteneur est recréé → pousser le code sur bourse-custom : la VM reconstruit
+# alors l'image toute seule (≈ 15 min) et la modification devient permanente.
 # Ne concerne que l'interface : un changement côté serveur (apps/api) exige une reconstruction.
 set -euo pipefail
 VM="${BOURSE_VM:-cyprien@162.38.112.138}"
