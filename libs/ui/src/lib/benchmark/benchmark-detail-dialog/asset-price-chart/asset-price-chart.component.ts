@@ -412,27 +412,13 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
     }
 
     this.legendPrice = price;
-    this.legendGaps = [
-      ...this.targetLines().map(({ color, label, value }) => {
-        return {
-          color,
-          label: `→ ${label.split(' · ')[0].toLowerCase()}`,
-          value: gap(price, value)
-        };
-      }),
-      ...(this.purchase()
-        ? [
-            {
-              color: '',
-              label: 'vs mon prix moyen',
-              value:
-                price === undefined
-                  ? undefined
-                  : price / this.purchase()!.price - 1
-            }
-          ]
-        : [])
-    ];
+    this.legendGaps = this.targetLines().map(({ color, label, value }) => {
+      return {
+        color,
+        label: `→ ${label.split(' · ')[0].toLowerCase()}`,
+        value: gap(price, value)
+      };
+    });
     this.legendTrades = lastTrades(this.trades())
       .reverse()
       .map((trade) => {

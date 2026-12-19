@@ -164,7 +164,7 @@ export class GfHoldingDetailDialogComponent implements OnInit {
   protected hasPermissionToCreateOwnTag: boolean;
   protected hasPermissionToReadMarketDataOfOwnAssetProfile: boolean;
   protected historicalDataItems: LineChartItem[];
-  // bourse-custom : graphique de la fiche d'un actif (historique complet, prix moyen, dernière entrée / sortie)
+  // bourse-custom : graphique de la fiche d'un actif (historique complet, dernière entrée / sortie)
   protected chartPoints: PricePoint[] = [];
   protected purchase?: Purchase;
   protected trades: Trade[] = [];
