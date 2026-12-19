@@ -281,6 +281,15 @@ export function conversionsNeeded(
     });
 }
 
+/** Opération insérée dans la courbe : `value` = niveau du point (et de son trait pointillé) */
+export interface InsertedTrade {
+  /** Pas de prix exploitable : le point est sur la courbe, pas au prix de l'opération */
+  interpolated: boolean;
+  time: number;
+  trade: Trade;
+  value: number;
+}
+
 /** Heure (UTC) à laquelle une clôture est placée sur le graphique : 21 h, après la fermeture des marchés */
 const HEURE_CLOTURE = 21;
 
@@ -296,15 +305,18 @@ export function dateOfTime(time: number): string {
   return new Date(time * 1000).toISOString().slice(0, 10);
 }
 
+/** Heure (UTC) où placer une opération dont l'heure est inconnue : midi, en pleine séance */
+const HEURE_SANS_HEURE = 12;
+
 /**
- * Données de la courbe : les clôtures, plus la dernière entrée / sortie insérées à leur heure exacte, pour que
- * la flèche soit posée sur la ligne.
- * - opération sur cette cotation, dans sa devise : insérée à son prix (la ligne passe par l'opération :
- *   clôture de la veille → achat à 11 h 16 → clôture) ;
- * - opération faite ailleurs (« via » une autre cotation ou une autre devise) : insérée à la valeur de la courbe
- *   à cet instant (entre les deux clôtures), pour ne pas fabriquer un faux cours ; son prix réel reste lisible
- *   sur le trait pointillé ;
- * - opération sans heure connue : posée sur la clôture du jour.
+ * Données de la courbe : les clôtures, plus la dernière entrée / sortie insérées au prix réel de l'opération,
+ * pour que le point soit à la fois sur la ligne et sur son trait pointillé (clôture de la veille → achat à
+ * 11 h 16 → clôture).
+ * - prix réel : celui de l'opération sur cette cotation, ou converti dans la devise du graphique (opération
+ *   « via » une autre cotation / devise) ;
+ * - heure : celle de l'opération ; inconnue → midi du jour coté ;
+ * - sans prix exploitable (taux de change pas encore connu) : sur la courbe à cet instant (`interpolated`).
+ * `value` est la valeur insérée : le trait pointillé est tracé exactement à ce niveau.
  */
 export function seriesWithTrades(
   points: PricePoint[],
@@ -312,13 +324,13 @@ export function seriesWithTrades(
   chartCurrency?: string
 ): {
   data: { time: number; value: number }[];
-  inserted: { interpolated: boolean; time: number; trade: Trade }[];
+  inserted: InsertedTrade[];
 } {
   const closes = points.map(({ date, value }) => {
     return { time: closeTime(date), value };
   });
   const data = [...closes];
-  const inserted: { interpolated: boolean; time: number; trade: Trade }[] = [];
+  const inserted: InsertedTrade[] = [];
   const first = closes[0]?.time;
   const last = closes[closes.length - 1]?.time;
 
@@ -345,28 +357,42 @@ export function seriesWithTrades(
       break;
     }
 
+    const realPrice =
+      trade.chartPrice ??
+      (!trade.currency || !chartCurrency || trade.currency === chartCurrency
+        ? trade.price
+        : undefined);
     const exact = trade.at ? Math.floor(Date.parse(trade.at) / 1000) : NaN;
+    let time: number;
 
-    if (!Number.isFinite(exact)) {
-      // sans heure : sur la clôture du jour coté (rien à insérer)
-      const day = snapDate(points, trade.date);
-
-      if (day) {
-        inserted.push({ interpolated: true, time: closeTime(day), trade });
+    if (Number.isFinite(exact)) {
+      if (exact < first - 86400 || exact > last + 7 * 86400) {
+        continue; // hors de l'historique affiché
       }
 
-      continue;
-    }
+      time = exact;
+    } else {
+      const day = snapDate(points, trade.date);
 
-    if (exact < first - 86400 || exact > last + 7 * 86400) {
-      continue; // hors de l'historique affiché
-    }
+      if (!day) {
+        continue;
+      }
 
-    const sameListing =
-      !trade.via &&
-      trade.chartPrice === undefined &&
-      (!trade.currency || !chartCurrency || trade.currency === chartCurrency);
-    let time = exact;
+      if (realPrice === undefined) {
+        // ni heure ni prix exploitable : sur la clôture du jour (rien à insérer)
+        const closing = closeTime(day);
+
+        inserted.push({
+          interpolated: true,
+          time: closing,
+          trade,
+          value: curveAt(closing)
+        });
+        continue;
+      }
+
+      time = closeTime(day) - (HEURE_CLOTURE - HEURE_SANS_HEURE) * 3600;
+    }
 
     while (
       data.some((point) => {
@@ -376,8 +402,15 @@ export function seriesWithTrades(
       time++; // jamais deux valeurs au même instant
     }
 
-    data.push({ time, value: sameListing ? trade.price : curveAt(time) });
-    inserted.push({ interpolated: !sameListing, time, trade });
+    const value = realPrice ?? curveAt(time);
+
+    data.push({ time, value });
+    inserted.push({
+      interpolated: realPrice === undefined,
+      time,
+      trade,
+      value
+    });
   }
 
   data.sort((a, b) => {

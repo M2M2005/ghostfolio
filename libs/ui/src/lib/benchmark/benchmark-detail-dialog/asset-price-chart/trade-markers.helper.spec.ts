@@ -324,7 +324,23 @@ describe('trade-markers.helper (bourse-custom)', () => {
       expect(inserted[0].time).toBe(Date.parse('2026-11-19T11:16:57Z') / 1000);
     });
 
-    it('opération faite ailleurs : posée sur la courbe (valeur interpolée), pas à son prix', () => {
+    it('point et trait pointillé au même niveau (value)', () => {
+      const achat: Trade = {
+        at: '2026-11-19T11:16:57Z',
+        currency: 'USD',
+        date: '2026-11-19',
+        price: 83.01,
+        type: 'BUY'
+      };
+      const { data, inserted } = seriesWithTrades(pts, [achat], 'USD');
+
+      expect(inserted[0].value).toBe(83.01);
+      expect(
+        data.find((point) => point.time === inserted[0].time)?.value
+      ).toBe(inserted[0].value);
+    });
+
+    it('opération faite ailleurs : insérée à son prix converti', () => {
       const via: Trade = {
         at: '2026-11-19T09:00:00Z',
         chartPrice: 120,
@@ -335,23 +351,63 @@ describe('trade-markers.helper (bourse-custom)', () => {
         via: 'ABEC.DE'
       };
       const { data, inserted } = seriesWithTrades(pts, [via], 'USD');
+      const t = Date.parse('2026-11-19T09:00:00Z') / 1000;
+
+      expect(inserted).toEqual([
+        { interpolated: false, time: t, trade: via, value: 120 }
+      ]);
+      expect(data.find((point) => point.time === t)?.value).toBe(120);
+      expect(data).toHaveLength(4);
+    });
+
+    it('autre devise sans taux connu : posée sur la courbe (valeur interpolée)', () => {
+      const via: Trade = {
+        at: '2026-11-19T09:00:00Z',
+        currency: 'EUR',
+        date: '2026-11-19',
+        price: 75,
+        type: 'BUY',
+        via: 'ABEC.DE'
+      };
+      const { data, inserted } = seriesWithTrades(pts, [via], 'USD');
       // 18/11 21 h (90) → 19/11 21 h (97,17) : à 09 h le 19/11, la moitié du chemin
       const t = Date.parse('2026-11-19T09:00:00Z') / 1000;
 
-      expect(inserted).toEqual([{ interpolated: true, time: t, trade: via }]);
+      expect(inserted[0].interpolated).toBe(true);
+      expect(inserted[0].value).toBeCloseTo(93.585, 3);
       expect(data.find((point) => point.time === t)?.value).toBeCloseTo(
         93.585,
         3
       );
-      expect(data).toHaveLength(4);
     });
 
-    it('opération sans heure : posée sur la clôture du jour', () => {
+    it('opération sans heure : insérée à son prix, à midi du jour coté', () => {
       const sansHeure: Trade = { date: '2026-11-19', price: 99, type: 'BUY' };
+      const { data, inserted } = seriesWithTrades(pts, [sansHeure], 'USD');
+      const midi = Date.UTC(2026, 10, 19, 12) / 1000;
+
+      expect(inserted).toEqual([
+        { interpolated: false, time: midi, trade: sansHeure, value: 99 }
+      ]);
+      expect(data.map(({ value }) => value)).toEqual([90, 99, 97.17, 88.91]);
+    });
+
+    it('opération sans heure ni taux : posée sur la clôture du jour', () => {
+      const sansHeure: Trade = {
+        currency: 'EUR',
+        date: '2026-11-19',
+        price: 75,
+        type: 'BUY'
+      };
       const { data, inserted } = seriesWithTrades(pts, [sansHeure], 'USD');
 
       expect(inserted).toEqual([
-        { interpolated: true, time: closeTime('2026-11-19'), trade: sansHeure }
+        {
+          interpolated: true,
+          time: closeTime('2026-11-19'),
+          trade: sansHeure,
+          value: 97.17
+        }
       ]);
       expect(data).toHaveLength(3);
     });

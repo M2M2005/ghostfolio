@@ -32,6 +32,7 @@ import {
   lastTrades,
   closeTime,
   dateOfTime,
+  InsertedTrade,
   placementPrice,
   seriesWithTrades,
   Trade,
@@ -87,8 +88,7 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
   /** Période choisie à la main : on ne la remplace plus par la période par défaut */
   private rangeChosen = false;
   /** Opérations insérées dans la courbe, à leur horodatage (secondes) */
-  private inserted: { interpolated: boolean; time: number; trade: Trade }[] =
-    [];
+  private inserted: InsertedTrade[] = [];
 
   private chart?: IChartApi;
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
@@ -297,8 +297,8 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
       : purchase
         ? [{ date: purchase.date, price: purchase.price, type: 'BUY' }]
         : [];
-    // toutes posées sur la ligne, à leur heure : à leur prix si l'opération a eu lieu sur cette cotation,
-    // sinon à la valeur de la courbe à cet instant (pas de faux cours) ; trait pointillé au prix réel
+    // toutes posées sur la ligne, à leur heure et à leur prix réel (converti si besoin) :
+    // le point est exactement sur son trait pointillé
     const { data, inserted } = seriesWithTrades(
       points,
       trades,
@@ -370,21 +370,16 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
         })
     );
 
-    for (const { interpolated, trade } of known ? inserted : []) {
-      const price = interpolated
-        ? placementPrice(trade, points, this.currency())
-        : trade.price;
-
-      if (price !== undefined) {
-        levels.push(price); // le trait reste dans le cadre (comme le prix moyen)
-        this.series.createPriceLine({
-          axisLabelVisible: true,
-          color: colorOf(trade),
-          lineStyle: LineStyle.Dotted,
-          lineWidth: 1,
-          price
-        });
-      }
+    // trait pointillé au niveau exact du point inséré dans la courbe
+    for (const { trade, value } of known ? inserted : []) {
+      levels.push(value); // le trait reste dans le cadre (comme le prix moyen)
+      this.series.createPriceLine({
+        axisLabelVisible: true,
+        color: colorOf(trade),
+        lineStyle: LineStyle.Dotted,
+        lineWidth: 1,
+        price: value
+      });
     }
 
     this.chart.subscribeCrosshairMove((param: MouseEventParams) => {
