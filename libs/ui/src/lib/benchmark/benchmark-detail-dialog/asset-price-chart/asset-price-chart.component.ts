@@ -205,8 +205,8 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
     const muted = dark ? '#9aa4b0' : '#5a6573';
     const grid = dark ? 'rgba(232, 236, 241, 0.06)' : 'rgba(15, 23, 32, 0.06)';
     const purchase = this.purchase();
-    // seul le prix d'achat reste toujours visible ; les objectifs peuvent sortir du cadre (zoom sur la courbe)
-    const levels = purchase ? [purchase.price] : [];
+    // prix de la dernière entrée / sortie, toujours visibles ; les objectifs peuvent sortir du cadre (zoom sur la courbe)
+    const levels: number[] = [];
 
     this.chart = createChart(container, {
       autoSize: true,
@@ -322,16 +322,6 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
       });
     }
 
-    if (purchase) {
-      this.series.createPriceLine({
-        axisLabelVisible: true,
-        color: muted,
-        lineStyle: LineStyle.Dotted,
-        lineWidth: 1,
-        price: purchase.price
-      });
-    }
-
     const colorOf = (trade: Trade) => {
       return trade.type === 'BUY'
         ? dark
@@ -372,7 +362,7 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
 
     // trait pointillé au niveau exact du point inséré dans la courbe
     for (const { trade, value } of known ? inserted : []) {
-      levels.push(value); // le trait reste dans le cadre (comme le prix moyen)
+      levels.push(value); // le trait reste dans le cadre
       this.series.createPriceLine({
         axisLabelVisible: true,
         color: colorOf(trade),
