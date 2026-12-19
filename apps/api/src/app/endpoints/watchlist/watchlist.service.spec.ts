@@ -25,7 +25,11 @@ describe('WatchlistService (bourse-custom : colonnes analystes)', () => {
         getRange: jest.fn().mockResolvedValue([
           { dataSource: 'YAHOO', marketPrice: 140, symbol: 'NVDA' },
           { dataSource: 'YAHOO', marketPrice: 150, symbol: 'NVDA' }
-        ])
+        ]),
+        updateMany: jest.fn().mockResolvedValue([])
+      },
+      dataGatheringService: {
+        gatherSymbol: jest.fn().mockResolvedValue([])
       },
       prismaService: {
         user: {
@@ -39,6 +43,7 @@ describe('WatchlistService (bourse-custom : colonnes analystes)', () => {
       },
       redisCacheService: {
         get: jest.fn().mockResolvedValue(cached),
+        remove: jest.fn().mockResolvedValue(undefined),
         set: jest.fn().mockResolvedValue(undefined)
       },
       symbolProfileService: {
@@ -55,7 +60,7 @@ describe('WatchlistService (bourse-custom : colonnes analystes)', () => {
     };
     const service = new WatchlistService(
       deps.benchmarkService as any,
-      {} as any,
+      deps.dataGatheringService as any,
       deps.dataProviderService as any,
       deps.marketDataService as any,
       deps.prismaService as any,
@@ -92,5 +97,35 @@ describe('WatchlistService (bourse-custom : colonnes analystes)', () => {
     const [nvda] = await service.getWatchlistItems('user');
     expect(nvda.analyst).toEqual({ targetLow: 1 });
     expect(deps.yahooFinanceService.getAnalystData).not.toHaveBeenCalled();
+  });
+
+  it('refresh: clears analyst cache, stores fresh prices and gathers recent closes', async () => {
+    const { deps, service } = build({
+      cached: JSON.stringify({ targetLow: 1 })
+    });
+    const items = await service.refreshWatchlistItems('user');
+
+    expect(deps.redisCacheService.remove).toHaveBeenCalledTimes(1);
+    expect(deps.redisCacheService.remove).toHaveBeenCalledWith(
+      'bourse-custom-analyst-NVDA'
+    );
+    expect(deps.dataProviderService.getQuotes).toHaveBeenCalledWith(
+      expect.objectContaining({ useCache: false })
+    );
+
+    const [{ data }] = deps.marketDataService.updateMany.mock.calls[0];
+
+    expect(data).toHaveLength(2);
+    expect(data[0]).toMatchObject({
+      dataSource: 'YAHOO',
+      marketPrice: 150,
+      state: 'INTRADAY',
+      symbol: 'NVDA'
+    });
+    expect(deps.dataGatheringService.gatherSymbol).toHaveBeenCalledTimes(2);
+    expect(deps.dataGatheringService.gatherSymbol).toHaveBeenCalledWith(
+      expect.objectContaining({ force: false, symbol: 'NVDA' })
+    );
+    expect(items).toHaveLength(2);
   });
 });

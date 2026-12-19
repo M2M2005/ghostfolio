@@ -24,7 +24,11 @@ import {
   OnInit
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { MatButtonModule } from '@angular/material/button';
 import { RouterModule } from '@angular/router';
+import { IonIcon } from '@ionic/angular/standalone';
+import { addIcons } from 'ionicons';
+import { refreshOutline } from 'ionicons/icons';
 import { DeviceDetectorService } from 'ngx-device-detector';
 
 import { HomeWatchlistService } from './home-watchlist.service';
@@ -35,6 +39,8 @@ import { HomeWatchlistService } from './home-watchlist.service';
     GfBenchmarkComponent,
     GfFabComponent,
     GfPremiumIndicatorComponent,
+    IonIcon,
+    MatButtonModule,
     RouterModule
   ],
   providers: [HomeWatchlistService],
@@ -49,6 +55,11 @@ export class GfHomeWatchlistComponent implements OnInit {
 
   protected hasPermissionToCreateWatchlistItem: boolean;
   protected hasPermissionToDeleteWatchlistItem: boolean;
+  /** bourse-custom : bouton « Actualiser » (admin) */
+  protected hasPermissionToRefreshWatchlist = false;
+  protected isRefreshing = false;
+  protected lastRefresh?: string;
+  protected refreshError = false;
   protected user: User;
   protected watchlist: Benchmark[];
 
@@ -64,6 +75,8 @@ export class GfHomeWatchlistComponent implements OnInit {
   private readonly userService = inject(UserService);
 
   public constructor() {
+    addIcons({ refreshOutline });
+
     this.homeWatchlistService.refresh$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
@@ -86,6 +99,39 @@ export class GfHomeWatchlistComponent implements OnInit {
               this.user.permissions,
               permissions.deleteWatchlistItem
             ) && hasScope(this.user.scopes, scopes.watchlistDelete);
+          this.hasPermissionToRefreshWatchlist = hasPermission(
+            this.user.permissions,
+            permissions.accessAdminControl
+          );
+
+          this.changeDetectorRef.markForCheck();
+        }
+      });
+  }
+
+  /** bourse-custom : cours, analystes et dernières clôtures récupérés à nouveau */
+  protected onRefresh() {
+    this.isRefreshing = true;
+    this.refreshError = false;
+    this.changeDetectorRef.markForCheck();
+
+    this.dataService
+      .refreshWatchlist()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        error: () => {
+          this.isRefreshing = false;
+          this.refreshError = true;
+
+          this.changeDetectorRef.markForCheck();
+        },
+        next: ({ watchlist }) => {
+          this.isRefreshing = false;
+          this.lastRefresh = new Date().toLocaleTimeString(
+            this.user?.settings?.locale ?? DEFAULT_LOCALE,
+            { hour: '2-digit', minute: '2-digit' }
+          );
+          this.watchlist = watchlist ?? [];
 
           this.changeDetectorRef.markForCheck();
         }

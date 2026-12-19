@@ -7,6 +7,28 @@
       }
     </span>
   </h1>
+  @if (hasPermissionToRefreshWatchlist) {
+    <!-- bourse-custom : actualisation forcée (cours, analystes, dernières clôtures) -->
+    <div class="toolbar mb-2">
+      <span class="meta">
+        @if (refreshError) {
+          <span class="text-danger">⚠️ Actualisation impossible</span>
+        } @else if (lastRefresh) {
+          Actualisé à {{ lastRefresh }}
+        }
+      </span>
+      <button
+        color="primary"
+        mat-flat-button
+        type="button"
+        [disabled]="isRefreshing"
+        (click)="onRefresh()"
+      >
+        <ion-icon class="me-1" name="refresh-outline" />
+        {{ isRefreshing ? 'Actualisation…' : 'Actualiser' }}
+      </button>
+    </div>
+  }
   <div class="row">
     <div class="col-12">
       <gf-benchmark

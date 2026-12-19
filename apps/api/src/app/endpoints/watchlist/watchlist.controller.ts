@@ -87,6 +87,21 @@ export class WatchlistController {
     return this.watchlistService.getAnalystCheck({ dataSource, symbol });
   }
 
+  /** bourse-custom : bouton « Actualiser » — cours, analystes et dernières clôtures récupérés à nouveau */
+  @Post('refresh')
+  @HasPermission(permissions.accessAdminControl)
+  @RequiresScope(scopes.watchlistRead)
+  @UseInterceptors(TransformDataSourceInResponseInterceptor)
+  public async refreshWatchlistItems(
+    @Impersonation() { userId }: ImpersonationContext
+  ): Promise<WatchlistResponse> {
+    const watchlist = await this.watchlistService.refreshWatchlistItems(userId);
+
+    return {
+      watchlist
+    };
+  }
+
   @Get()
   @HasPermission(permissions.readWatchlist)
   @RequiresScope(scopes.watchlistRead)

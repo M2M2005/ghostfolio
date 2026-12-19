@@ -8,7 +8,10 @@ import { PrismaService } from '@ghostfolio/api/services/prisma/prisma.service';
 import { DataGatheringService } from '@ghostfolio/api/services/queues/data-gathering/data-gathering.service';
 import { RedisCacheService } from '@ghostfolio/api/services/redis-cache/redis-cache.service';
 import { SymbolProfileService } from '@ghostfolio/api/services/symbol-profile/symbol-profile.service';
-import { getAssetProfileIdentifier } from '@ghostfolio/common/helper';
+import {
+  getAssetProfileIdentifier,
+  getStartOfUtcDate
+} from '@ghostfolio/common/helper';
 import {
   AnalystCheckResponse,
   AnalystData,
@@ -23,6 +26,8 @@ import { subDays } from 'date-fns';
 // Modification bourse-custom : colonnes analystes et mini-courbe dans la liste de suivi
 const ANALYST_CACHE_TTL = 12 * 60 * 60 * 1000;
 const SPARKLINE_DAYS = 92;
+/** Actualisation forcée : jours de clôtures récupérés à nouveau (week-end et jours fériés compris) */
+const REFRESH_DAYS = 7;
 
 @Injectable()
 export class WatchlistService {
@@ -145,6 +150,77 @@ export class WatchlistService {
   }
 
   @LogPerformance
+  /**
+   * bourse-custom : actualisation forcée de la liste de suivi (bouton « Actualiser »)
+   * - données analystes : cache vidé puis rechargées depuis Yahoo
+   * - cours : récupérés sans cache et enregistrés comme cours du jour (graphique et mini-courbe à jour)
+   * - dernières clôtures : récupérées à nouveau en arrière-plan
+   */
+  public async refreshWatchlistItems(
+    userId: string
+  ): Promise<WatchlistResponse['watchlist']> {
+    const user = await this.prismaService.user.findUnique({
+      select: {
+        watchlist: {
+          select: { dataSource: true, symbol: true }
+        }
+      },
+      where: { id: userId }
+    });
+    const items = user?.watchlist ?? [];
+
+    if (items.length > 0) {
+      await Promise.all(
+        items
+          .filter(({ dataSource }) => {
+            return dataSource === DataSource.YAHOO;
+          })
+          .map(({ symbol }) => {
+            return this.redisCacheService.remove(
+              `bourse-custom-analyst-${symbol}`
+            );
+          })
+      );
+
+      const quotes = await this.dataProviderService.getQuotes({
+        items,
+        useCache: false
+      });
+      const today = getStartOfUtcDate(new Date());
+      const data: Prisma.MarketDataUpdateInput[] = [];
+
+      for (const { dataSource, symbol } of items) {
+        const marketPrice =
+          quotes[getAssetProfileIdentifier({ dataSource, symbol })]
+            ?.marketPrice;
+
+        if (marketPrice) {
+          data.push({
+            dataSource,
+            marketPrice,
+            symbol,
+            date: today,
+            state: 'INTRADAY'
+          });
+        }
+      }
+
+      await this.marketDataService.updateMany({ data });
+
+      for (const { dataSource, symbol } of items) {
+        // force: false → mise à jour des jours récupérés, sans rien supprimer
+        await this.dataGatheringService.gatherSymbol({
+          dataSource,
+          symbol,
+          date: subDays(today, REFRESH_DAYS),
+          force: false
+        });
+      }
+    }
+
+    return this.getWatchlistItems(userId);
+  }
+
   public async getWatchlistItems(
     userId: string
   ): Promise<WatchlistResponse['watchlist']> {

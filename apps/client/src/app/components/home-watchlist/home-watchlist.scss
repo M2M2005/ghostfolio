@@ -1,3 +1,23 @@
 :host {
   display: block;
+
+  // bourse-custom : barre du bouton « Actualiser »
+  .toolbar {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: flex-end;
+  }
+
+  .meta {
+    color: rgba(var(--palette-foreground-base), 0.6);
+    font-size: 13px;
+  }
+}
+
+:host-context(.theme-dark) {
+  .meta {
+    color: rgba(var(--palette-foreground-base-dark), 0.6);
+  }
 }

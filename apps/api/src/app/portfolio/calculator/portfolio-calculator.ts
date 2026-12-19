@@ -29,8 +29,7 @@ import {
   INVESTMENT_ACTIVITY_TYPES,
   PORTFOLIO_SNAPSHOT_PROCESS_JOB_NAME,
   PORTFOLIO_SNAPSHOT_PROCESS_JOB_OPTIONS,
-  PORTFOLIO_SNAPSHOT_COMPUTATION_QUEUE_PRIORITY_HIGH,
-  PORTFOLIO_SNAPSHOT_COMPUTATION_QUEUE_PRIORITY_LOW
+  PORTFOLIO_SNAPSHOT_COMPUTATION_QUEUE_PRIORITY_HIGH
 } from '@ghostfolio/common/config';
 import { SubscriptionType } from '@ghostfolio/common/enums';
 import {
@@ -85,6 +84,11 @@ export abstract class PortfolioCalculator {
   protected static readonly ENABLE_LOGGING = false;
 
   private static readonly MAX_INITIALIZATION_ATTEMPTS = 3;
+  /**
+   * bourse-custom : attente maximale (ms) du recalcul quand le calcul en cache a expiré. Sans cela, la première
+   * visite affiche l'ancien calcul (dernières heures manquantes) et il faut actualiser la page.
+   */
+  private static readonly MAX_WAIT_FOR_EXPIRED_SNAPSHOT = 10000;
 
   protected readonly logger = new Logger(PortfolioCalculator.name);
 
@@ -2332,6 +2336,34 @@ export abstract class PortfolioCalculator {
     });
   }
 
+  /** bourse-custom : true si le recalcul est terminé avant le délai (ou déjà retiré de la file, donc terminé) */
+  private async waitForSnapshotJob(jobId: string): Promise<boolean> {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+
+    try {
+      const job = await this.portfolioSnapshotService.getJob(jobId);
+
+      if (!job) {
+        return true;
+      }
+
+      return await Promise.race([
+        job.finished().then(() => {
+          return true;
+        }),
+        new Promise<boolean>((resolve) => {
+          timeout = setTimeout(() => {
+            resolve(false);
+          }, PortfolioCalculator.MAX_WAIT_FOR_EXPIRED_SNAPSHOT);
+        })
+      ]);
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   @LogPerformance
   private async initialize(attempt = 1) {
     const startTimeTotal = performance.now();
@@ -2378,9 +2410,13 @@ export abstract class PortfolioCalculator {
         ).toFixed(3)} seconds`
       );
 
-      if (isCachedPortfolioSnapshotExpired) {
-        // Compute in the background
-        this.portfolioSnapshotService.addJobToQueue({
+      if (
+        isCachedPortfolioSnapshotExpired &&
+        attempt <= PortfolioCalculator.MAX_INITIALIZATION_ATTEMPTS
+      ) {
+        // bourse-custom : recalcul prioritaire, attendu au plus MAX_WAIT_FOR_EXPIRED_SNAPSHOT ; au-delà, l'ancien
+        // calcul est renvoyé et le recalcul continue en arrière-plan (comportement d'origine)
+        await this.portfolioSnapshotService.addJobToQueue({
           data: {
             calculationType,
             filters: this.filters,
@@ -2391,9 +2427,14 @@ export abstract class PortfolioCalculator {
           opts: {
             ...PORTFOLIO_SNAPSHOT_PROCESS_JOB_OPTIONS,
             jobId,
-            priority: PORTFOLIO_SNAPSHOT_COMPUTATION_QUEUE_PRIORITY_LOW
+            priority: PORTFOLIO_SNAPSHOT_COMPUTATION_QUEUE_PRIORITY_HIGH
           }
         });
+
+        if (await this.waitForSnapshotJob(jobId)) {
+          // calcul à jour en cache : on le relit
+          await this.initialize(attempt + 1);
+        }
       }
     } else {
       if (attempt > PortfolioCalculator.MAX_INITIALIZATION_ATTEMPTS) {

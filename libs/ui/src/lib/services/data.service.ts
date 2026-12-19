@@ -900,6 +900,11 @@ export class DataService {
     return this.http.get<WatchlistResponse>('/api/v1/watchlist');
   }
 
+  // bourse-custom : actualisation forcée (cours, analystes, dernières clôtures)
+  public refreshWatchlist() {
+    return this.http.post<WatchlistResponse>('/api/v1/watchlist/refresh', {});
+  }
+
   public loginAnonymous(accessToken: string) {
     return this.http.post<OAuthResponse>('/api/v1/auth/anonymous', {
       accessToken
