@@ -24,13 +24,18 @@
         </span>
       }
     </div>
-    @for (trade of legendTrades; track trade.type) {
-      <div
-        class="legend-trade"
-        [class.text-danger]="trade.type === 'SELL'"
-        [class.text-success]="trade.type === 'BUY'"
-      >
-        {{ trade.type === 'BUY' ? '▲' : '▼' }} {{ trade.label }}
+    @if (legendTrades.length > 0) {
+      <div class="legend-trades">
+        @for (trade of legendTrades; track trade.type) {
+          <span class="legend-trades-item">
+            <span
+              [class.text-danger]="trade.type === 'SELL'"
+              [class.text-success]="trade.type === 'BUY'"
+              >{{ trade.type === 'BUY' ? '▲' : '▼' }}</span
+            >
+            {{ trade.label }}
+          </span>
+        }
       </div>
     }
   </div>

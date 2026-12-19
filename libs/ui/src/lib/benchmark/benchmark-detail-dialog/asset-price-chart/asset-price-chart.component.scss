@@ -91,6 +91,17 @@
     margin-top: 2px;
   }
 
+  // dernières opérations : une seule ligne discrète
+  .legend-trades {
+    color: rgba(var(--palette-foreground-base), 0.6);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    gap: 2px 14px;
+    margin-top: 4px;
+  }
+
   .swatch {
     border-radius: 2px;
     display: inline-block;
@@ -112,6 +123,10 @@
 :host-context(.theme-dark) {
   .legend-date {
     color: rgba(var(--palette-foreground-base-dark), 0.45);
+  }
+
+  .legend-trades {
+    color: rgba(var(--palette-foreground-base-dark), 0.6);
   }
 
   .ranges {

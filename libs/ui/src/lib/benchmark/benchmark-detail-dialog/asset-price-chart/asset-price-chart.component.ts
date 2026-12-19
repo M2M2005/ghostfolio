@@ -210,9 +210,20 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
 
     this.chart = createChart(container, {
       autoSize: true,
+      // réticule en pointillés fins jusqu'aux axes
       crosshair: {
-        horzLine: { color: muted, labelBackgroundColor: text },
-        vertLine: { color: muted, labelBackgroundColor: text }
+        horzLine: {
+          color: muted,
+          labelBackgroundColor: text,
+          style: LineStyle.Dotted,
+          width: 1
+        },
+        vertLine: {
+          color: muted,
+          labelBackgroundColor: text,
+          style: LineStyle.Dotted,
+          width: 1
+        }
       },
       grid: { horzLines: { color: grid }, vertLines: { visible: false } },
       handleScale: {
@@ -272,7 +283,11 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
       crosshairMarkerRadius: 4,
       lineColor: accent,
       lineWidth: 2,
-      priceLineVisible: false,
+      // cours actuel : trait pointillé sur toute la largeur + étiquette sur l'axe
+      priceLineColor: accent,
+      priceLineStyle: LineStyle.Dotted,
+      priceLineVisible: true,
+      priceLineWidth: 1,
       topColor: dark ? 'rgba(57, 135, 229, 0.22)' : 'rgba(42, 120, 214, 0.16)'
     });
     // dernière entrée (▲) et dernière sortie (▼) ; sans opérations connues : le premier achat au prix moyen
@@ -313,8 +328,7 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
         color: muted,
         lineStyle: LineStyle.Dotted,
         lineWidth: 1,
-        price: purchase.price,
-        title: 'Prix moyen'
+        price: purchase.price
       });
     }
 
@@ -334,11 +348,12 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
           const buy = trade.type === 'BUY';
 
           return [
+            // marqueurs discrets : petite flèche colorée, sans texte (le détail est dans la légende)
             {
               color: colorOf(trade),
               position: buy ? ('belowBar' as const) : ('aboveBar' as const),
               shape: buy ? ('arrowUp' as const) : ('arrowDown' as const),
-              text: buy ? 'Achat' : 'Vente',
+              size: 0.5,
               time: time as UTCTimestamp
             },
             {
@@ -367,8 +382,7 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
           color: colorOf(trade),
           lineStyle: LineStyle.Dotted,
           lineWidth: 1,
-          price,
-          title: trade.type === 'BUY' ? 'Achat' : 'Vente'
+          price
         });
       }
     }
@@ -440,14 +454,15 @@ export class GfAssetPriceChartComponent implements OnChanges, OnDestroy {
         // écart mesuré dans la devise du graphique, même si l'opération a eu lieu sur une autre cotation
         const reference = placementPrice(trade, points, this.currency());
 
+        // compact : « Achat 03/10/26 · 150,00 EUR (+5 %) »
         return {
-          label: `${trade.type === 'BUY' ? 'Dernier achat' : 'Dernière vente'} le ${this.formatShortDate(
+          label: `${trade.type === 'BUY' ? 'Achat' : 'Vente'} ${this.formatShortDate(
             trade.date,
             true
-          )} à ${this.tradeAmount(trade)}${
+          )} · ${this.tradeAmount(trade)}${
             price === undefined || !reference
               ? ''
-              : ` · ${this.formatGap(price / reference - 1)} depuis`
+              : ` (${this.formatGap(price / reference - 1)})`
           }`,
           type: trade.type
         };
