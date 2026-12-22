@@ -24,6 +24,30 @@ export class ExchangeRatesController {
     private readonly exchangeRatesService: ExchangeRatesService
   ) {}
 
+  /** bourse-custom : taux jour par jour depuis une date (« USD-EUR », AAAA-MM-JJ) → { AAAA-MM-JJ: taux } */
+  @Get(':symbol/since/:dateString')
+  @UseGuards(AuthGuard('jwt'), HasPermissionGuard)
+  public async getExchangeRatesSince(
+    @Param('dateString') dateString: string,
+    @Param('symbol') symbol: string
+  ): Promise<{ rates: { [date: string]: number } }> {
+    const startDate = parseISO(dateString);
+
+    if (isNaN(startDate.getTime()) || !/^[A-Z]{3}-[A-Z]{3}$/.test(symbol)) {
+      throw new HttpException(
+        getReasonPhrase(StatusCodes.BAD_REQUEST),
+        StatusCodes.BAD_REQUEST
+      );
+    }
+
+    return {
+      rates: await this.exchangeRatesService.getExchangeRatesSince({
+        startDate,
+        symbol
+      })
+    };
+  }
+
   @Get(':symbol/:dateString')
   @UseGuards(AuthGuard('jwt'), HasPermissionGuard)
   public async getExchangeRate(

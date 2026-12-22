@@ -1,4 +1,5 @@
 import { isDataGatheringSupported } from '@ghostfolio/api/helper/data-source.helper';
+import { shouldStoreIntradayQuote } from '@ghostfolio/api/helper/intraday-quote.helper';
 import { DataProviderService } from '@ghostfolio/api/services/data-provider/data-provider.service';
 import { DataEnhancerInterface } from '@ghostfolio/api/services/data-provider/interfaces/data-enhancer.interface';
 import { ExchangeRateDataService } from '@ghostfolio/api/services/exchange-rate-data/exchange-rate-data.service';
@@ -240,7 +241,8 @@ export class DataGatheringService {
       for (const { dataSource, symbol } of assetProfileIdentifiers) {
         const quote = quotes[getAssetProfileIdentifier({ dataSource, symbol })];
 
-        if (!quote?.marketPrice) {
+        // bourse-custom : pas de cours du jour le week-end pour un marché fermé (points plats)
+        if (!shouldStoreIntradayQuote(quote)) {
           continue;
         }
 
@@ -521,8 +523,10 @@ export class DataGatheringService {
         symbol: true
       },
       where: {
-        dataGatheringFrequency: 'HOURLY',
-        isActive: true
+        // bourse-custom : les actifs d'une liste de suivi sont aussi mis à jour toutes les heures
+        // (cours du jour à l'heure près sur le graphique d'un actif)
+        isActive: true,
+        OR: [{ dataGatheringFrequency: 'HOURLY' }, { watchedBy: { some: {} } }]
       }
     });
 

@@ -1,3 +1,4 @@
+import { shouldStoreIntradayQuote } from '@ghostfolio/api/helper/intraday-quote.helper';
 import { LogPerformance } from '@ghostfolio/api/interceptors/performance-logging/performance-logging.interceptor';
 import { BenchmarkService } from '@ghostfolio/api/services/benchmark/benchmark.service';
 import { DataProviderService } from '@ghostfolio/api/services/data-provider/data-provider.service';
@@ -190,14 +191,12 @@ export class WatchlistService {
       const data: Prisma.MarketDataUpdateInput[] = [];
 
       for (const { dataSource, symbol } of items) {
-        const marketPrice =
-          quotes[getAssetProfileIdentifier({ dataSource, symbol })]
-            ?.marketPrice;
+        const quote = quotes[getAssetProfileIdentifier({ dataSource, symbol })];
 
-        if (marketPrice) {
+        if (shouldStoreIntradayQuote(quote)) {
           data.push({
             dataSource,
-            marketPrice,
+            marketPrice: quote.marketPrice,
             symbol,
             date: today,
             state: 'INTRADAY'

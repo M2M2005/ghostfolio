@@ -13,8 +13,12 @@ describe('WatchlistService (bourse-custom : colonnes analystes)', () => {
       },
       dataProviderService: {
         getQuotes: jest.fn().mockResolvedValue({
-          'YAHOO-NVDA': { currency: 'USD', marketPrice: 150 },
-          'MANUAL-X': { currency: 'EUR', marketPrice: 10 }
+          'YAHOO-NVDA': {
+            currency: 'USD',
+            marketPrice: 150,
+            marketState: 'open'
+          },
+          'MANUAL-X': { currency: 'EUR', marketPrice: 10, marketState: 'open' }
         })
       },
       marketDataService: {

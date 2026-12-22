@@ -44,6 +44,13 @@ import {
   PricePoint,
   range52w
 } from './asset-stats.helper';
+import {
+  convertPoints,
+  convertPurchase,
+  convertTargetLines,
+  convertTrades,
+  Rates
+} from './currency-view.helper';
 import { BenchmarkDetailDialogParams } from './interfaces/interfaces';
 import { TargetLine, targetLines } from './target-lines.helper';
 
@@ -77,6 +84,25 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
   public targetLines: TargetLine[] = [];
   public value: number;
 
+  /** bourse-custom : devise affichée (celle de l'actif, ou la devise de base, ex. EUR) */
+  public displayCurrency?: string;
+  public isLoadingRates = false;
+  public ratesError = false;
+  /** Données dans la devise de l'actif ; affichées telles quelles ou converties */
+  private basePoints: PricePoint[] = [];
+  private basePurchase?: Purchase;
+  private baseTargetLines: TargetLine[] = [];
+  private baseTrades: Trade[] = [];
+  private rates?: Rates;
+
+  /** Choix de devise proposé : actif en USD et devise de base en EUR, par exemple */
+  public get currencyChoices(): string[] {
+    const asset = this.assetProfile?.currency;
+    const base = this.data.baseCurrency;
+
+    return asset && base && asset !== base ? [asset, base] : [];
+  }
+
   public constructor(
     private changeDetectorRef: ChangeDetectorRef,
     private dataService: DataService,
@@ -103,11 +129,11 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
           holding.averagePrice &&
           holding.dateOfFirstActivity
         ) {
-          this.purchase = {
+          this.basePurchase = {
             date: format(holding.dateOfFirstActivity, DATE_FORMAT),
             price: holding.averagePrice
           };
-          this.changeDetectorRef.markForCheck();
+          this.applyView();
         }
       });
 
@@ -161,14 +187,14 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
           this.precision = 0;
         }
 
-        this.points = this.historicalDataItems;
-        this.computeStats();
-
-        this.targetLines = targetLines(
+        this.basePoints = this.historicalDataItems;
+        this.baseTargetLines = targetLines(
           this.data.analyst,
           assetProfile?.currency,
           this.data.locale
         );
+        this.displayCurrency = assetProfile?.currency;
+        this.applyView();
 
         this.isLoading = false;
 
@@ -182,7 +208,7 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
     const money = (value?: number) => {
       return value === undefined
         ? '—'
-        : `${value.toLocaleString(this.data.locale, { maximumFractionDigits: 2 })}${this.assetProfile?.currency ? ` ${this.assetProfile.currency}` : ''}`;
+        : `${value.toLocaleString(this.data.locale, { maximumFractionDigits: 2 })}${this.displayCurrency ? ` ${this.displayCurrency}` : ''}`;
     };
 
     this.stats = [
@@ -220,6 +246,89 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
         : 'text-danger';
   }
 
+  /** bourse-custom : afficher la fiche dans une autre devise (taux du jour de chaque point) */
+  public onCurrency(currency: string) {
+    const asset = this.assetProfile?.currency;
+
+    if (!asset || currency === this.displayCurrency) {
+      return;
+    }
+
+    this.ratesError = false;
+
+    if (currency === asset || this.rates) {
+      this.displayCurrency = currency;
+      this.applyView();
+
+      return;
+    }
+
+    const from = this.basePoints[0]?.date;
+
+    if (!from) {
+      return;
+    }
+
+    this.isLoadingRates = true;
+    this.changeDetectorRef.markForCheck();
+
+    this.dataService
+      .fetchExchangeRatesSince({ from, pair: `${asset}-${currency}` })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        error: () => {
+          this.isLoadingRates = false;
+          this.ratesError = true;
+          this.changeDetectorRef.markForCheck();
+        },
+        next: ({ rates }) => {
+          this.isLoadingRates = false;
+
+          if (Object.keys(rates ?? {}).length === 0) {
+            this.ratesError = true;
+          } else {
+            this.rates = rates;
+            this.displayCurrency = currency;
+          }
+
+          this.applyView();
+        }
+      });
+  }
+
+  /** Données affichées : celles de l'actif, ou converties dans la devise choisie */
+  private applyView() {
+    const asset = this.assetProfile?.currency;
+    const converted =
+      !!asset &&
+      !!this.rates &&
+      !!this.displayCurrency &&
+      this.displayCurrency !== asset;
+
+    if (converted) {
+      this.points = convertPoints(this.basePoints, this.rates!);
+      this.purchase = convertPurchase(this.basePurchase, this.rates!);
+      this.targetLines = convertTargetLines(this.baseTargetLines, this.rates!);
+      this.trades = convertTrades(
+        this.baseTrades,
+        asset!,
+        this.displayCurrency!,
+        this.rates!
+      );
+    } else {
+      this.points = this.basePoints;
+      this.purchase = this.basePurchase;
+      this.targetLines = this.baseTargetLines;
+      this.trades = this.baseTrades;
+    }
+
+    if (this.points.length > 0) {
+      this.computeStats();
+    }
+
+    this.changeDetectorRef.markForCheck();
+  }
+
   public onClose() {
     this.dialogRef.close();
   }
@@ -232,8 +341,8 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
     });
     const conversions = conversionsNeeded(trades, this.assetProfile?.currency);
 
-    this.trades = trades;
-    this.changeDetectorRef.markForCheck();
+    this.baseTrades = trades;
+    this.applyView();
 
     if (conversions.length === 0) {
       return;
@@ -255,7 +364,7 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
     )
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((rates) => {
-        this.trades = trades.map((trade) => {
+        this.baseTrades = trades.map((trade) => {
           const rate = rates.find((r) => {
             return (
               r?.date === trade.date &&
@@ -265,7 +374,7 @@ export class GfBenchmarkDetailDialogComponent implements OnInit {
 
           return rate ? { ...trade, chartPrice: trade.price * rate } : trade;
         });
-        this.changeDetectorRef.markForCheck();
+        this.applyView();
       });
   }
 }

@@ -886,6 +886,19 @@ export class DataService {
     );
   }
 
+  // bourse-custom : taux jour par jour depuis une date (« USD-EUR », AAAA-MM-JJ)
+  public fetchExchangeRatesSince({
+    from,
+    pair
+  }: {
+    from: string;
+    pair: string;
+  }) {
+    return this.http.get<{ rates: Record<string, number> }>(
+      `/api/v1/exchange-rates/${pair}/since/${from}`
+    );
+  }
+
   // bourse-custom : vérification avant ajout à la liste de suivi
   public fetchWatchlistAnalystCheck({
     dataSource,

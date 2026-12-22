@@ -7,6 +7,31 @@
 
 <div class="flex-grow-1" mat-dialog-content>
   <div class="container p-0">
+    @if (currencyChoices.length > 0) {
+      <!-- bourse-custom : devise affichée (ex. USD ou EUR, comme Trade Republic) -->
+      <div class="currency-bar mb-2">
+        @if (ratesError) {
+          <small class="text-danger">Taux de change indisponibles</small>
+        }
+        <div aria-label="Devise" class="currency-toggle" role="group">
+          @for (c of currencyChoices; track c) {
+            <button
+              type="button"
+              [attr.aria-pressed]="displayCurrency === c"
+              [disabled]="isLoadingRates"
+              [title]="
+                c === assetProfile?.currency
+                  ? 'Cours dans la devise de cotation'
+                  : 'Converti au taux de change de chaque jour'
+              "
+              (click)="onCurrency(c)"
+            >
+              {{ isLoadingRates && displayCurrency !== c ? '…' : c }}
+            </button>
+          }
+        </div>
+      </div>
+    }
     @if (isLoading) {
       <ngx-skeleton-loader
         animation="pulse"
@@ -16,7 +41,7 @@
       <gf-asset-price-chart
         class="mb-3"
         [colorScheme]="data.colorScheme"
-        [currency]="assetProfile?.currency"
+        [currency]="displayCurrency"
         [locale]="data.locale"
         [points]="points"
         [purchase]="purchase"

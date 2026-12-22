@@ -255,6 +255,7 @@ export class GfBenchmarkComponent implements OnInit {
             benchmark.dataSource === dataSource && benchmark.symbol === symbol
           );
         })?.analyst,
+        baseCurrency: this.user()?.settings?.baseCurrency,
         colorScheme: this.user()?.settings?.colorScheme,
         deviceType: this.deviceType(),
         locale: this.locale()
